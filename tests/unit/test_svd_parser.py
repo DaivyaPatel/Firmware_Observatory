@@ -1,0 +1,123 @@
+"""Unit tests for the CMSIS-SVD XML parser."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from observatory.svd.parser import parse_svd, parse_svd_string
+
+SAMPLE_SVD = """<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.1">
+  <name>STM32F407</name>
+  <version>1.0</version>
+  <description>STM32F407 test SVD</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <peripherals>
+    <peripheral>
+      <name>USART1</name>
+      <description>Universal synchronous asynchronous receiver transmitter</description>
+      <groupName>USART</groupName>
+      <baseAddress>0x40011000</baseAddress>
+      <registers>
+        <register>
+          <name>SR</name>
+          <description>Status register</description>
+          <addressOffset>0x00</addressOffset>
+          <size>32</size>
+          <access>read-write</access>
+          <resetValue>0x000000C0</resetValue>
+          <fields>
+            <field>
+              <name>ORE</name>
+              <description>Overrun error</description>
+              <bitOffset>3</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+            </field>
+            <field>
+              <name>RXNE</name>
+              <description>Read data register not empty</description>
+              <lsb>5</lsb>
+              <msb>5</msb>
+              <enumeratedValues>
+                <enumeratedValue>
+                  <name>Empty</name>
+                  <value>#0</value>
+                </enumeratedValue>
+                <enumeratedValue>
+                  <name>NotEmpty</name>
+                  <value>0b1</value>
+                </enumeratedValue>
+              </enumeratedValues>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>CR1</name>
+          <addressOffset>0x0C</addressOffset>
+          <fields>
+            <field>
+              <name>UE</name>
+              <bitRange>[13:13]</bitRange>
+            </field>
+          </fields>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>
+"""
+
+
+def test_parse_svd_string_extracts_hierarchy_and_bit_formats() -> None:
+    """Parses device, peripheral, registers, all 3 bit-range formats, and enumeratedValues."""
+    device = parse_svd_string(SAMPLE_SVD)
+
+    assert device.name == "STM32F407"
+    assert device.address_unit_bits == 8
+    assert device.width == 32
+    assert len(device.peripherals) == 1
+
+    usart1 = device.peripherals[0]
+    assert usart1.name == "USART1"
+    assert usart1.group_name == "USART"
+    assert usart1.base_address == 0x4001_1000
+    assert len(usart1.registers) == 2
+
+    sr = usart1.registers[0]
+    assert sr.name == "SR"
+    assert sr.address_offset == 0x00
+    assert sr.reset_value == 0xC0
+    assert sr.access == "read-write"
+
+    ore = sr.fields[0]
+    assert ore.name == "ORE"
+    assert (ore.lsb, ore.msb, ore.mask) == (3, 3, 0x08)
+    assert ore.access == "read-only"
+
+    rxne = sr.fields[1]
+    assert rxne.name == "RXNE"
+    assert (rxne.lsb, rxne.msb, rxne.mask) == (5, 5, 0x20)
+    assert [(ev.name, ev.value) for ev in rxne.enumerated_values] == [
+        ("Empty", 0),
+        ("NotEmpty", 1),
+    ]
+
+    cr1 = usart1.registers[1]
+    ue = cr1.fields[0]
+    assert ue.name == "UE"
+    assert (ue.lsb, ue.msb, ue.mask) == (13, 13, 1 << 13)
+
+
+def test_parse_svd_from_file_and_invalid_root() -> None:
+    """Reads SVD from Path and rejects non-<device> root elements."""
+    with patch.object(Path, "read_text", return_value=SAMPLE_SVD):
+        device = parse_svd(Path("profiles/svd/STM32F407.svd"))
+    assert device.name == "STM32F407"
+
+    with pytest.raises(ValueError, match="Expected root tag <device>"):
+        parse_svd_string("<notDevice></notDevice>")
