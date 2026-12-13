@@ -1,34 +1,51 @@
 # Firmware Observatory
 
-Binary analysis and hardware regression testing for ARM Cortex-M firmware.
+Binary-level hardware behavior recovery and regression testing for embedded firmware.
 
-Given two compiled firmware images and a target MCU description (CMSIS-SVD), Firmware Observatory recovers memory-mapped register accesses, flags hardware-relevant changes between builds, and tests behavioral differences in Renode and on physical STM32 hardware.
+Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside microcontroller peripheral descriptions (CMSIS-SVD) to recover hardware interactions, find behaviorally significant differences between firmware versions, and verify regressions through deterministic Renode emulation and physical hardware validation.
 
-## How It Works
+---
 
-1. **Load & Vector Recovery**: Parse ELF or raw `.bin` images into Flash/RAM/MMIO regions and locate candidate Cortex-M vector tables.
-2. **MMIO Recovery (Ghidra P-Code)**: Recover peripheral register accesses, bitmasks, and interrupt reachability mapped to CMSIS-SVD definitions.
-3. **Driver Patterns**: Identify polling loops, timeout bounds, peripheral init, watchdog servicing, and RX buffer ingestion paths.
-4. **Version Diffing**: Match functions across builds and prioritize changes in registers, bitmasks, timeouts, buffer bounds, and ISRs.
-5. **Renode Testing & Fault Injection**: Run deterministic scenarios and change-guided fuzzing campaigns in Renode and compare observable traces.
-6. **Hardware Replay**: Reproduce eligible failures on a physical STM32 board using a Raspberry Pi 4B controller and SWD debug probe.
+## Core Workflow
 
-## Layout
+1. **Binary Loading & Vector Recovery**: Parse ELF or raw binary images into a structured memory model with ranked Cortex-M vector table hypotheses.
+2. **Hardware Interaction Recovery**: Analyze Ghidra P-Code to recover MMIO register accesses, bitmasks, interrupt reachability, and data-flow relationships mapped to CMSIS-SVD definitions.
+3. **Driver Behavior Reconstruction**: Identify polling loops, timeout bounds, peripheral initialization, watchdog servicing, and interrupt-driven input paths.
+4. **Hardware-Aware Version Comparison**: Match functions across builds and prioritize differences affecting registers, bitmasks, timeouts, buffer bounds, and ISRs.
+5. **Differential Execution & Guided Fault Injection**: Replay deterministic scenarios and change-guided fuzzing campaigns in Renode with normalized observable traces.
+6. **Physical Hardware Validation**: Reproduce eligible emulator findings on physical STM32 silicon using a Raspberry Pi 4B experiment controller and SWD debug probe.
+
+---
+
+## Repository Structure
 
 ```text
 Firmware_Observatory/
-├── core/observatory/    # Python analysis, diffing, emulation, storage, and CLI
-├── ghidra_ext/          # Java/Gradle Ghidra headless P-Code extension
-├── emulation/           # Renode platform templates, scenarios, and C# models
-├── hw_controller/       # Raspberry Pi 4B controller and OpenOCD/pyOCD scripts
-├── corpus/              # Evaluation firmware targets
-├── profiles/            # MCU target profiles and CMSIS-SVD files
-└── tests/               # Unit and integration tests
+├── core/
+│   └── observatory/          # Python analysis, diffing, emulation, and CLI packages
+│       ├── loader/           # Binary loading & Cortex-M vector table recovery
+│       ├── svd/              # Target profiles & CMSIS-SVD parser/index
+│       ├── ghidra_bridge/    # Ghidra headless orchestration & export ingestion
+│       ├── driver_analysis/  # Driver pattern & timeout reconstruction
+│       ├── diff/             # Hardware-aware function matching & change prioritization
+│       ├── emulation/        # Renode scenario runner, trace normalizer & invariants
+│       ├── fuzzer/           # Change-guided fault injection & replay bundling
+│       ├── hw_validation/    # Hardware-in-the-loop validation orchestration
+│       ├── storage/          # SQLite metadata index & artifact store
+│       └── reporting/        # Report generation
+├── ghidra_ext/               # Java/Gradle Ghidra headless extension for P-Code analysis
+├── emulation/                # Renode platform templates, scenarios & custom C# peripherals
+├── hw_controller/            # Raspberry Pi 4B controller & SWD debug probe scripts
+├── corpus/                   # Evaluation firmware targets & test builds
+├── profiles/                 # Declarative MCU target profiles & CMSIS-SVD files
+└── tests/                    # Unit, integration, and fixture test suites
 ```
 
-## Setup
+---
 
-Python 3.11+ is required:
+## Installation (Development)
+
+Requires **Python 3.11+**.
 
 ```bash
 python -m venv .venv
@@ -39,7 +56,7 @@ pip install -e ".[dev]"
 observatory --version
 ```
 
-Run lint, type-check, and tests:
+### Code Quality Checks
 
 ```bash
 ruff check core tests
@@ -48,9 +65,13 @@ mypy core
 pytest
 ```
 
-### Ghidra Extension
+Optional pre-commit hooks are configured in `.pre-commit-config.yaml`.
 
-Requires Java 17+ and Ghidra 11.3.1 (pinned in `ghidra_ext/gradle.properties`):
+### Ghidra Extension (`ghidra_ext/`)
+
+The static P-Code analysis extension targets **Java 17+** and **Ghidra 11.3.1** (pinned in `ghidra_ext/gradle.properties`), compiling against Ghidra's `Utility`, `Generic`, `Project`, `SoftwareModeling`, `Decompiler`, and `Base` JARs, with JUnit 5 for unit testing.
+
+Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash
 export GHIDRA_INSTALL_DIR=/path/to/ghidra_11.3.1_PUBLIC

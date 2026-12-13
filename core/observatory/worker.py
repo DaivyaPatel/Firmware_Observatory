@@ -74,24 +74,63 @@ def _get_peak_rss_kb(proc: subprocess.Popen[str]) -> int | None:
     return None
 
 
-def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
-    """Terminate a process and all of its descendants across Windows and POSIX."""
-    if proc.poll() is not None:
-        return
-
-    if sys.platform == "win32":
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
+def _create_win_job_and_assign(proc: subprocess.Popen[str]) -> int | None:
+    """Attach a Windows subprocess to a Job Object so the entire tree can be terminated."""
+    if sys.platform != "win32":
+        return None
+    handle = getattr(proc, "_handle", None)
+    if handle is None:
+        return None
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        ok = kernel32.AssignProcessToJobObject(
+            ctypes.c_void_p(job),
+            ctypes.c_void_p(int(handle)),
         )
-    else:
+        if not ok:
+            kernel32.CloseHandle(ctypes.c_void_p(job))
+            return None
+        return int(job)
+    except OSError:
+        return None
+
+
+def _close_win_job(job_handle: int | None) -> None:
+    if sys.platform == "win32" and job_handle is not None:
         try:
-            pgid = os.getpgid(proc.pid)
-            os.killpg(pgid, signal.SIGKILL)
-        except ProcessLookupError:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CloseHandle(ctypes.c_void_p(job_handle))
+        except OSError:
             pass
+
+
+def _kill_process_tree(proc: subprocess.Popen[str], job_handle: int | None = None) -> None:
+    """Terminate a process and all of its descendants across Windows and POSIX."""
+    if sys.platform == "win32":
+        if job_handle is not None:
+            try:
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32.TerminateJobObject(ctypes.c_void_p(job_handle), 1)
+            except OSError:
+                pass
+        if proc.poll() is None:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+    else:
+        if proc.poll() is None:
+            try:
+                pgid = os.getpgid(proc.pid)
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
     if proc.poll() is None:
         proc.kill()
@@ -142,23 +181,32 @@ class WorkerRunner:
 
         start = time.monotonic()
         proc = subprocess.Popen(cmd_list, **popen_kwargs)  # type: ignore[call-overload]
+        job_handle = _create_win_job_and_assign(proc)
 
         timed_out = False
         stdout = ""
         stderr = ""
 
         try:
-            stdout, stderr = proc.communicate(timeout=effective_timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            _kill_process_tree(proc)
             try:
-                stdout, stderr = proc.communicate(timeout=5.0)
+                stdout, stderr = proc.communicate(timeout=effective_timeout)
             except subprocess.TimeoutExpired:
-                proc.kill()
-                stdout, stderr = proc.communicate()
+                timed_out = True
+                _kill_process_tree(proc, job_handle)
+                try:
+                    stdout, stderr = proc.communicate(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    if proc.stdout is not None:
+                        proc.stdout.close()
+                    if proc.stderr is not None:
+                        proc.stderr.close()
+                    proc.wait(timeout=2.0)
 
-        peak_rss_kb = _get_peak_rss_kb(proc)
+            peak_rss_kb = _get_peak_rss_kb(proc)
+        finally:
+            _close_win_job(job_handle)
+
         duration_s = max(0.0, time.monotonic() - start)
         return WorkerResult(
             command=cmd_list,
