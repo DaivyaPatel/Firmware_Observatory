@@ -54,6 +54,7 @@ python -m venv .venv
 
 pip install -e ".[dev]"
 observatory --version
+observatory doctor
 ```
 
 ### Code Quality Checks
