@@ -1,19 +1,19 @@
 # Firmware Observatory
 
-**Binary-Level Hardware Behavior Recovery and Regression Testing for Embedded Firmware**
+Binary-level hardware behavior recovery and regression testing for embedded firmware.
 
-Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside microcontroller peripheral descriptions (CMSIS-SVD) to recover hardware interactions, identify behaviorally significant differences between firmware versions, and verify regressions through deterministic Renode emulation and physical hardware validation.
+Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside microcontroller peripheral descriptions (CMSIS-SVD) to recover hardware interactions, find behaviorally significant differences between firmware versions, and verify regressions through deterministic Renode emulation and physical hardware validation.
 
 ---
 
 ## Core Workflow
 
-1. **Binary Loading & Vector Recovery** — Parse ELF or raw binary images into a structured memory model with ranked Cortex-M vector table hypotheses.
-2. **Hardware Interaction Recovery** — Analyze Ghidra P-Code to recover MMIO register accesses, bitmasks, interrupt reachability, and data-flow relationships mapped to CMSIS-SVD definitions.
-3. **Driver Behavior Reconstruction** — Identify polling loops, timeout bounds, peripheral initialization, watchdog servicing, and interrupt-driven input paths.
-4. **Hardware-Aware Version Comparison** — Match functions across builds and prioritize differences affecting registers, bitmasks, timeouts, buffer bounds, and ISRs.
-5. **Differential Execution & Guided Fault Injection** — Replay deterministic scenarios and change-guided fuzzing campaigns in Renode with normalized observable traces.
-6. **Physical Hardware Validation** — Reproduce eligible emulator findings on physical STM32 silicon using a Raspberry Pi 4B experiment controller and SWD debug probe.
+1. **Binary Loading & Vector Recovery**: Parse ELF or raw binary images into a structured memory model with ranked Cortex-M vector table hypotheses.
+2. **Hardware Interaction Recovery**: Analyze Ghidra P-Code to recover MMIO register accesses, bitmasks, interrupt reachability, and data-flow relationships mapped to CMSIS-SVD definitions.
+3. **Driver Behavior Reconstruction**: Identify polling loops, timeout bounds, peripheral initialization, watchdog servicing, and interrupt-driven input paths.
+4. **Hardware-Aware Version Comparison**: Match functions across builds and prioritize differences affecting registers, bitmasks, timeouts, buffer bounds, and ISRs.
+5. **Differential Execution & Guided Fault Injection**: Replay deterministic scenarios and change-guided fuzzing campaigns in Renode with normalized observable traces.
+6. **Physical Hardware Validation**: Reproduce eligible emulator findings on physical STM32 silicon using a Raspberry Pi 4B experiment controller and SWD debug probe.
 
 ---
 
@@ -22,7 +22,7 @@ Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside mi
 ```text
 Firmware_Observatory/
 ├── core/
-│   └── observatory/          # Core Python analysis, diffing, emulation, and CLI packages
+│   └── observatory/          # Python analysis, diffing, emulation, and CLI packages
 │       ├── loader/           # Binary loading & Cortex-M vector table recovery
 │       ├── svd/              # Target profiles & CMSIS-SVD parser/index
 │       ├── ghidra_bridge/    # Ghidra headless orchestration & export ingestion
@@ -69,9 +69,9 @@ Optional pre-commit hooks are configured in `.pre-commit-config.yaml`.
 
 ### Ghidra Extension (`ghidra_ext/`)
 
-The static P-Code analysis extension targets **Java 17+** and **Ghidra 11.3.1** (pinned in `ghidra_ext/gradle.properties`), compiling against Ghidra's `Utility`, `Generic`, `Project`, `SoftwareModeling`, `Decompiler`, and `Base` JARs.
+The static P-Code analysis extension targets **Java 17+** and **Ghidra 11.3.1** (pinned in `ghidra_ext/gradle.properties`), compiling against Ghidra's `Utility`, `Generic`, `Project`, `SoftwareModeling`, `Decompiler`, and `Base` JARs, with JUnit 5 for unit testing.
 
-Configure your local Ghidra installation before building `ghidra_ext/`:
+Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash
 export GHIDRA_INSTALL_DIR=/path/to/ghidra_11.3.1_PUBLIC
@@ -79,10 +79,12 @@ export GHIDRA_INSTALL_DIR=/path/to/ghidra_11.3.1_PUBLIC
 
 cd ghidra_ext
 gradle build
+gradle test
 ```
 
 ---
 
-## Status
+## Current Progress
 
-- Initial monorepo layout, Python package configuration (`pyproject.toml`), `observatory` CLI entry point, pre-commit hooks, baseline smoke tests, and Java 17+ Ghidra extension Gradle project (`ghidra_ext/`) configured.
+- Monorepo layout, Python package (`pyproject.toml`), `observatory` CLI, pre-commit hooks, and baseline smoke tests
+- Java 17+ Gradle project (`ghidra_ext/`) with pinned Ghidra 11.3.1 discovery, JAR dependencies, and JUnit 5 test harness

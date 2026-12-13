@@ -1,4 +1,4 @@
-// Firmware Observatory — Ghidra Headless Analysis Extension
+// Firmware Observatory: Ghidra Headless Analysis Extension
 //
 // Builds against a local Ghidra installation discovered via:
 //   1. Gradle property: -PGHIDRA_INSTALL_DIR=<path>
@@ -21,6 +21,12 @@ java {
 
 repositories {
     mavenCentral()
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 def resolveGhidraInstallDir = {
@@ -117,4 +123,11 @@ gradle.taskGraph.whenReady { taskGraph ->
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.compilerArgs += ['-Xlint:unchecked', '-Xlint:deprecation']
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
 }
