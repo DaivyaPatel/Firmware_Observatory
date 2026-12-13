@@ -1,13 +1,13 @@
-"""Fast address-to-register lookup index over parsed CMSIS-SVD definitions."""
+"""Fast address-to-register lookup index and bitfield decoder over parsed CMSIS-SVD."""
 
 from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from observatory.svd.models import SvdDevice, SvdPeripheral, SvdRegister
+from observatory.svd.models import SvdDevice, SvdField, SvdPeripheral, SvdRegister
 
 
 class RegisterLookupHit(BaseModel):
@@ -19,6 +19,34 @@ class RegisterLookupHit(BaseModel):
     byte_offset: int
     access_width_bits: int
     fully_contained: bool
+
+
+class DecodedBitfieldHit(BaseModel):
+    """Bitfield matched against a bitmask or register value."""
+
+    field: SvdField
+    matched_bits: int
+    full_field_covered: bool
+    extracted_value: int | None = None
+    enumerated_name: str | None = None
+
+
+class BitmaskDecodeResult(BaseModel):
+    """Decoded SVD register and bitfields for a given MMIO address and bitmask/value."""
+
+    peripheral_name: str
+    register_name: str
+    register_address: int
+    byte_offset: int
+    raw_mask: int
+    aligned_mask: int
+    matched_fields: list[DecodedBitfieldHit] = Field(default_factory=list)
+    unmatched_bits: int = 0
+
+    @property
+    def field_names(self) -> list[str]:
+        """Return ordered names of all matched SVD bitfields."""
+        return [item.field.name for item in self.matched_fields]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,3 +138,90 @@ class SvdIndex:
             if hit.byte_offset == 0 and hit.fully_contained:
                 return hit
         return hits[0]
+
+    def decode_mask(
+        self,
+        address: int,
+        mask: int,
+        access_width_bits: int = 32,
+    ) -> BitmaskDecodeResult | None:
+        """Decode a bitmask applied at address into matching SVD bitfields."""
+        if mask < 0:
+            raise ValueError(f"mask must be non-negative, got {mask}")
+        hit = self.lookup_exact(address, access_width_bits=access_width_bits)
+        if hit is None:
+            return None
+
+        aligned_mask = mask << (max(0, hit.byte_offset) * 8)
+        matched_fields: list[DecodedBitfieldHit] = []
+        covered_bits = 0
+
+        for field in sorted(hit.svd_register.fields, key=lambda f: f.bit_offset):
+            overlap = field.mask & aligned_mask
+            if overlap != 0:
+                covered_bits |= overlap
+                matched_fields.append(
+                    DecodedBitfieldHit(
+                        field=field,
+                        matched_bits=overlap,
+                        full_field_covered=(overlap == field.mask),
+                    )
+                )
+
+        return BitmaskDecodeResult(
+            peripheral_name=hit.peripheral.name,
+            register_name=hit.svd_register.name,
+            register_address=hit.register_address,
+            byte_offset=hit.byte_offset,
+            raw_mask=mask,
+            aligned_mask=aligned_mask,
+            matched_fields=matched_fields,
+            unmatched_bits=aligned_mask & ~covered_bits,
+        )
+
+    def decode_value(
+        self,
+        address: int,
+        value: int,
+        access_width_bits: int = 32,
+    ) -> BitmaskDecodeResult | None:
+        """Decode a concrete register value into active SVD bitfields and enum names."""
+        if value < 0:
+            raise ValueError(f"value must be non-negative, got {value}")
+        hit = self.lookup_exact(address, access_width_bits=access_width_bits)
+        if hit is None:
+            return None
+
+        aligned_val = value << (max(0, hit.byte_offset) * 8)
+        matched_fields: list[DecodedBitfieldHit] = []
+        covered_bits = 0
+
+        for field in sorted(hit.svd_register.fields, key=lambda f: f.bit_offset):
+            overlap = field.mask & aligned_val
+            if overlap != 0:
+                covered_bits |= overlap
+                extracted = overlap >> field.bit_offset
+                enum_name = next(
+                    (ev.name for ev in field.enumerated_values if ev.value == extracted),
+                    None,
+                )
+                matched_fields.append(
+                    DecodedBitfieldHit(
+                        field=field,
+                        matched_bits=overlap,
+                        full_field_covered=(overlap == field.mask),
+                        extracted_value=extracted,
+                        enumerated_name=enum_name,
+                    )
+                )
+
+        return BitmaskDecodeResult(
+            peripheral_name=hit.peripheral.name,
+            register_name=hit.svd_register.name,
+            register_address=hit.register_address,
+            byte_offset=hit.byte_offset,
+            raw_mask=value,
+            aligned_mask=aligned_val,
+            matched_fields=matched_fields,
+            unmatched_bits=aligned_val & ~covered_bits,
+        )

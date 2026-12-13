@@ -92,3 +92,73 @@ def test_svd_index_lookup_latency_under_1ms() -> None:
         assert hit is not None
     elapsed_ms_per_query = ((time.perf_counter() - start) * 1000.0) / 500.0
     assert elapsed_ms_per_query < 1.0
+
+
+def test_decode_mask_and_value_on_uart_and_subregister_offsets() -> None:
+    """Decodes bitmasks into SVD bitfields including sub-register offsets and enums."""
+    svd_xml = """<device><name>UART_MASK</name><peripherals>
+      <peripheral>
+        <name>USART1</name>
+        <baseAddress>0x40011000</baseAddress>
+        <registers>
+          <register>
+            <name>SR</name>
+            <addressOffset>0x00</addressOffset>
+            <fields>
+              <field><name>ORE</name><bitOffset>3</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>RXNE</name><bitOffset>5</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>TXE</name><bitOffset>7</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
+          </register>
+          <register>
+            <name>CR1</name>
+            <addressOffset>0x0C</addressOffset>
+            <fields>
+              <field>
+                <name>M</name>
+                <bitOffset>12</bitOffset>
+                <bitWidth>1</bitWidth>
+                <enumeratedValues>
+                  <enumeratedValue><name>Bits8</name><value>0</value></enumeratedValue>
+                  <enumeratedValue><name>Bits9</name><value>1</value></enumeratedValue>
+                </enumeratedValues>
+              </field>
+              <field><name>UE</name><bitOffset>13</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
+          </register>
+        </registers>
+      </peripheral>
+    </peripherals></device>"""
+
+    index = SvdIndex(parse_svd_string(svd_xml))
+
+    rxne = index.decode_mask(0x4001_1000, 0x20)
+    assert rxne is not None
+    assert rxne.peripheral_name == "USART1"
+    assert rxne.register_name == "SR"
+    assert rxne.field_names == ["RXNE"]
+    assert rxne.unmatched_bits == 0
+
+    ore = index.decode_mask(0x4001_1000, 0x08)
+    assert ore is not None
+    assert ore.field_names == ["ORE"]
+
+    combined = index.decode_mask(0x4001_1000, 0x28 | 0x8000)
+    assert combined is not None
+    assert combined.field_names == ["ORE", "RXNE"]
+    assert combined.unmatched_bits == 0x8000
+
+    # 8-bit access at CR1 + 1 shifts raw_mask 0x20 -> bit 13 (UE)
+    sub_byte = index.decode_mask(0x4001_100D, 0x20, access_width_bits=8)
+    assert sub_byte is not None
+    assert sub_byte.byte_offset == 1
+    assert sub_byte.aligned_mask == 0x2000
+    assert sub_byte.field_names == ["UE"]
+
+    val_res = index.decode_value(0x4001_100C, (1 << 12) | (1 << 13))
+    assert val_res is not None
+    assert val_res.field_names == ["M", "UE"]
+    assert val_res.matched_fields[0].extracted_value == 1
+    assert val_res.matched_fields[0].enumerated_name == "Bits9"
+
+    assert index.decode_mask(0x4001_9000, 0x01) is None
