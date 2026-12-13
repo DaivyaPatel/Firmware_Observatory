@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-ci:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check core tests
+
+      - name: Check formatting with ruff
+        run: ruff format --check core tests
+
+      - name: Type-check with mypy
+        run: mypy core
+
+      - name: Run unit tests
+        run: pytest
+
+  firmware-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARM GCC toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
+
+      - name: Verify ARM GCC and build firmware corpus if present
+        run: |
+          arm-none-eabi-gcc --version
+          if [ -f corpus/sensor_gateway/Makefile ]; then
+            make -C corpus/sensor_gateway
+          else
+            echo "No firmware Makefile yet; skipping corpus build."
+          fi
