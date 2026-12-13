@@ -60,12 +60,15 @@ observatory --version
 
 ```bash
 ruff check core tests
+ruff format --check core tests
 mypy core
 pytest
 ```
+
+Optional pre-commit hooks are configured in `.pre-commit-config.yaml`.
 
 ---
 
 ## Status
 
-- Initial monorepo layout, Python package configuration (`pyproject.toml`), and `observatory` CLI entry point configured.
+- Initial monorepo layout, Python package configuration (`pyproject.toml`), `observatory` CLI entry point, pre-commit hooks, and baseline smoke test suite configured.
