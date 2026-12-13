@@ -121,3 +121,79 @@ def test_parse_svd_from_file_and_invalid_root() -> None:
 
     with pytest.raises(ValueError, match="Expected root tag <device>"):
         parse_svd_string("<notDevice></notDevice>")
+
+
+def test_resolves_chained_peripheral_and_register_derived_from() -> None:
+    """Resolves derivedFrom on peripherals and registers without mutating base addresses/names."""
+    xml_text = """<?xml version="1.0" encoding="utf-8"?>
+<device>
+  <name>STM32_DERIVED_TEST</name>
+  <peripherals>
+    <peripheral>
+      <name>USART1</name>
+      <groupName>USART</groupName>
+      <baseAddress>0x40011000</baseAddress>
+      <registers>
+        <register>
+          <name>SR</name>
+          <addressOffset>0x00</addressOffset>
+          <access>read-write</access>
+          <resetValue>0x000000C0</resetValue>
+          <fields>
+            <field>
+              <name>RXNE</name>
+              <bitOffset>5</bitOffset>
+              <bitWidth>1</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register derivedFrom="SR">
+          <name>SR_SHADOW</name>
+          <addressOffset>0x20</addressOffset>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="USART1">
+      <name>USART2</name>
+      <baseAddress>0x40004400</baseAddress>
+    </peripheral>
+    <peripheral derivedFrom="USART2">
+      <name>USART3</name>
+      <baseAddress>0x40004800</baseAddress>
+    </peripheral>
+  </peripherals>
+</device>
+"""
+    device = parse_svd_string(xml_text)
+    by_name = {p.name: p for p in device.peripherals}
+
+    assert by_name["USART1"].base_address == 0x4001_1000
+    assert by_name["USART2"].base_address == 0x4000_4400
+    assert by_name["USART3"].base_address == 0x4000_4800
+    assert by_name["USART2"].group_name == "USART"
+    assert by_name["USART3"].group_name == "USART"
+
+    u3_regs = {r.name: r for r in by_name["USART3"].registers}
+    assert set(u3_regs.keys()) == {"SR", "SR_SHADOW"}
+    assert u3_regs["SR_SHADOW"].address_offset == 0x20
+    assert u3_regs["SR_SHADOW"].reset_value == 0xC0
+    assert u3_regs["SR_SHADOW"].fields[0].name == "RXNE"
+    assert u3_regs["SR"].fields[0].mask == 0x20
+
+
+def test_rejects_cyclic_or_unknown_derived_from() -> None:
+    """Raises ValueError on cyclic or missing derivedFrom targets."""
+    cyclic_xml = """<device><name>CYC</name><peripherals>
+      <peripheral derivedFrom="B"><name>A</name><baseAddress>0x40000000</baseAddress></peripheral>
+      <peripheral derivedFrom="A"><name>B</name><baseAddress>0x40001000</baseAddress></peripheral>
+    </peripherals></device>"""
+    with pytest.raises(ValueError, match="Cyclic"):
+        parse_svd_string(cyclic_xml)
+
+    missing_xml = """<device><name>MISS</name><peripherals>
+      <peripheral derivedFrom="NOPE">
+        <name>A</name><baseAddress>0x40000000</baseAddress>
+      </peripheral>
+    </peripherals></device>"""
+    with pytest.raises(ValueError, match="Unknown"):
+        parse_svd_string(missing_xml)

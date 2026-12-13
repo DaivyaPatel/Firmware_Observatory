@@ -197,7 +197,7 @@ def parse_svd_string(xml_text: str) -> SvdDevice:
                 )
             )
 
-    return SvdDevice(
+    device = SvdDevice(
         name=_text(root, "name"),
         version=_text(root, "version"),
         description=_text(root, "description"),
@@ -205,6 +205,141 @@ def parse_svd_string(xml_text: str) -> SvdDevice:
         width=width,
         peripherals=peripherals,
     )
+    return resolve_derived_from(device)
+
+
+def _resolve_peripheral(
+    name: str,
+    by_name: dict[str, SvdPeripheral],
+    resolved: dict[str, SvdPeripheral],
+    visiting: set[str],
+) -> SvdPeripheral:
+    if name in resolved:
+        return resolved[name]
+    if name in visiting:
+        raise ValueError(f"Cyclic peripheral derivedFrom detected involving '{name}'")
+    if name not in by_name:
+        raise ValueError(f"Unknown peripheral derivedFrom target '{name}'")
+
+    periph = by_name[name]
+    if not periph.derived_from:
+        copy_periph = periph.model_copy(deep=True)
+        resolved[name] = copy_periph
+        return copy_periph
+
+    visiting.add(name)
+    parent = _resolve_peripheral(periph.derived_from, by_name, resolved, visiting)
+    visiting.remove(name)
+
+    merged_regs: dict[str, SvdRegister] = {
+        reg.name: reg.model_copy(deep=True) for reg in parent.registers
+    }
+    for child_reg in periph.registers:
+        merged_regs[child_reg.name] = child_reg.model_copy(deep=True)
+
+    resolved_periph = SvdPeripheral(
+        name=periph.name,
+        description=periph.description or parent.description,
+        base_address=periph.base_address,
+        group_name=periph.group_name if periph.group_name is not None else parent.group_name,
+        access=periph.access if periph.access is not None else parent.access,
+        reset_value=(periph.reset_value if periph.reset_value is not None else parent.reset_value),
+        size=periph.size or parent.size,
+        registers=list(merged_regs.values()),
+        derived_from=periph.derived_from,
+    )
+    resolved[name] = resolved_periph
+    return resolved_periph
+
+
+def _resolve_register(
+    periph_name: str,
+    reg_name: str,
+    periphs_by_name: dict[str, SvdPeripheral],
+    reg_maps: dict[str, dict[str, SvdRegister]],
+    resolved_regs: dict[tuple[str, str], SvdRegister],
+    visiting: set[tuple[str, str]],
+) -> SvdRegister:
+    key = (periph_name, reg_name)
+    if key in resolved_regs:
+        return resolved_regs[key]
+    if key in visiting:
+        raise ValueError(
+            f"Cyclic register derivedFrom detected involving '{periph_name}.{reg_name}'"
+        )
+
+    reg_map = reg_maps.get(periph_name, {})
+    if reg_name not in reg_map:
+        raise ValueError(f"Unknown register derivedFrom target '{periph_name}.{reg_name}'")
+
+    reg = reg_map[reg_name]
+    if not reg.derived_from:
+        copy_reg = reg.model_copy(deep=True)
+        resolved_regs[key] = copy_reg
+        return copy_reg
+
+    if "." in reg.derived_from:
+        target_periph, target_reg = reg.derived_from.split(".", 1)
+    else:
+        target_periph, target_reg = periph_name, reg.derived_from
+
+    visiting.add(key)
+    parent = _resolve_register(
+        target_periph,
+        target_reg,
+        periphs_by_name,
+        reg_maps,
+        resolved_regs,
+        visiting,
+    )
+    visiting.remove(key)
+
+    resolved_reg = SvdRegister(
+        name=reg.name,
+        description=reg.description or parent.description,
+        address_offset=reg.address_offset,
+        size=reg.size or parent.size,
+        access=reg.access if reg.access is not None else parent.access,
+        reset_value=reg.reset_value if reg.reset_value is not None else parent.reset_value,
+        fields=[f.model_copy(deep=True) for f in (reg.fields or parent.fields)],
+        derived_from=reg.derived_from,
+    )
+    resolved_regs[key] = resolved_reg
+    return resolved_reg
+
+
+def resolve_derived_from(device: SvdDevice) -> SvdDevice:
+    """Resolve derivedFrom inheritance on peripherals and registers without mutating inputs."""
+    by_name = {p.name: p for p in device.peripherals}
+    resolved_periphs: dict[str, SvdPeripheral] = {}
+    visiting_periphs: set[str] = set()
+
+    ordered_periphs = [
+        _resolve_peripheral(p.name, by_name, resolved_periphs, visiting_periphs)
+        for p in device.peripherals
+    ]
+
+    periphs_by_name = {p.name: p for p in ordered_periphs}
+    reg_maps = {p.name: {r.name: r for r in p.registers} for p in ordered_periphs}
+    resolved_regs: dict[tuple[str, str], SvdRegister] = {}
+    visiting_regs: set[tuple[str, str]] = set()
+
+    final_periphs: list[SvdPeripheral] = []
+    for periph in ordered_periphs:
+        final_regs = [
+            _resolve_register(
+                periph.name,
+                reg.name,
+                periphs_by_name,
+                reg_maps,
+                resolved_regs,
+                visiting_regs,
+            )
+            for reg in periph.registers
+        ]
+        final_periphs.append(periph.model_copy(update={"registers": final_regs}))
+
+    return device.model_copy(update={"peripherals": final_periphs})
 
 
 def parse_svd(path: Path) -> SvdDevice:
