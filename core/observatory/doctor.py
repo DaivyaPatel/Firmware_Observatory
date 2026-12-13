@@ -1,15 +1,20 @@
-"""Environment diagnostics for Firmware Observatory external toolchains."""
+"""Environment diagnostics and provenance manifest for Firmware Observatory."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import platform
 import re
 import shutil
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel
 
+from observatory import __version__
 from observatory.worker import WorkerRunner
 
 
@@ -32,6 +37,19 @@ class DoctorReport(BaseModel):
     def all_available(self) -> bool:
         """Return True if every checked tool is available."""
         return all(tool.available for tool in self.tools)
+
+
+class EnvironmentManifest(BaseModel):
+    """Canonical environment provenance record for reproducible analysis runs."""
+
+    schema_version: str = "1.0"
+    observatory_version: str
+    recorded_at_utc: datetime
+    os_name: str
+    os_release: str
+    machine: str
+    tools: list[ToolCheck]
+    environment_sha256: str
 
 
 def _first_nonempty_line(text: str) -> str | None:
@@ -148,3 +166,43 @@ def run_doctor(runner: WorkerRunner | None = None) -> DoctorReport:
         _check_cli_tool("pyocd", "pyocd", ["--version"], active_runner),
     ]
     return DoctorReport(tools=checks)
+
+
+def build_environment_manifest(runner: WorkerRunner | None = None) -> EnvironmentManifest:
+    """Build a canonical EnvironmentManifest with deterministic environment fingerprint."""
+    report = run_doctor(runner=runner)
+    os_name = platform.system()
+    os_release = platform.release()
+    machine = platform.machine()
+
+    fingerprint_payload = {
+        "schema_version": "1.0",
+        "observatory_version": __version__,
+        "os_name": os_name,
+        "os_release": os_release,
+        "machine": machine,
+        "tools": [tool.model_dump() for tool in report.tools],
+    }
+    canonical = json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"))
+    env_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    return EnvironmentManifest(
+        observatory_version=__version__,
+        recorded_at_utc=datetime.now(UTC),
+        os_name=os_name,
+        os_release=os_release,
+        machine=machine,
+        tools=report.tools,
+        environment_sha256=env_hash,
+    )
+
+
+def write_environment_manifest(
+    output_path: Path,
+    runner: WorkerRunner | None = None,
+) -> EnvironmentManifest:
+    """Write an EnvironmentManifest JSON file to output_path and return it."""
+    manifest = build_environment_manifest(runner=runner)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    return manifest

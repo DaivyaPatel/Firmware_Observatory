@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Annotated
+
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from observatory import __version__
-from observatory.doctor import run_doctor
+from observatory.doctor import build_environment_manifest, write_environment_manifest
 
 app = typer.Typer(
     name="observatory",
@@ -48,12 +51,23 @@ def doctor(
         "--strict",
         help="Exit with code 1 if any toolchain dependency is missing.",
     ),
+    manifest_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--manifest-out",
+            help="Write canonical EnvironmentManifest JSON to this path.",
+        ),
+    ] = None,
 ) -> None:
     """Check local availability and versions of external toolchain dependencies."""
-    report = run_doctor()
+    if manifest_out is not None:
+        manifest = write_environment_manifest(manifest_out)
+    else:
+        manifest = build_environment_manifest()
+    report_tools = manifest.tools
 
     if json_output:
-        typer.echo(report.model_dump_json(indent=2))
+        typer.echo(manifest.model_dump_json(indent=2))
     else:
         console = Console()
         table = Table(title="Firmware Observatory Toolchain Check")
@@ -62,7 +76,7 @@ def doctor(
         table.add_column("Version")
         table.add_column("Path / Details")
 
-        for tool in report.tools:
+        for tool in report_tools:
             status = "[green]OK[/green]" if tool.available else "[yellow]MISSING[/yellow]"
             version = tool.version or "-"
             location = tool.path or tool.details or "-"
@@ -71,6 +85,8 @@ def doctor(
             table.add_row(tool.name, status, version, location)
 
         console.print(table)
+        if manifest_out is not None:
+            typer.echo(f"Wrote EnvironmentManifest to {manifest_out}")
 
-    if strict and not report.all_available:
+    if strict and not all(tool.available for tool in report_tools):
         raise typer.Exit(code=1)

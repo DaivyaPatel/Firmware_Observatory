@@ -9,8 +9,9 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
+from observatory import __version__
 from observatory.cli import app
-from observatory.doctor import run_doctor
+from observatory.doctor import build_environment_manifest, run_doctor, write_environment_manifest
 from observatory.worker import WorkerResult
 
 cli_runner = CliRunner()
@@ -116,4 +117,38 @@ def test_cli_doctor_json_and_strict_mode() -> None:
     assert result.exit_code == 1
     payload = json.loads(result.output)
     assert "tools" in payload
+    assert "environment_sha256" in payload
     assert any(t["name"] == "python" and t["available"] is True for t in payload["tools"])
+
+
+def test_environment_manifest_deterministic_hash_and_write() -> None:
+    """EnvironmentManifest has deterministic hash for identical toolchains and writes JSON."""
+    with (
+        patch("observatory.doctor.shutil.which", return_value=None),
+        patch.dict("os.environ", {"GHIDRA_INSTALL_DIR": ""}, clear=False),
+    ):
+        m1 = build_environment_manifest()
+        m2 = build_environment_manifest()
+
+    assert m1.observatory_version == __version__
+    assert len(m1.environment_sha256) == 64
+    assert m1.environment_sha256 == m2.environment_sha256
+
+    written: dict[str, str] = {}
+
+    def fake_write_text(self: Path, data: str, encoding: str = "utf-8") -> int:
+        written[str(self)] = data
+        return len(data)
+
+    out_path = Path("artifacts/env_manifest.json")
+    with (
+        patch("observatory.doctor.shutil.which", return_value=None),
+        patch.dict("os.environ", {"GHIDRA_INSTALL_DIR": ""}, clear=False),
+        patch.object(Path, "mkdir"),
+        patch.object(Path, "write_text", fake_write_text),
+    ):
+        written_manifest = write_environment_manifest(out_path)
+
+    parsed = json.loads(written[str(out_path)])
+    assert parsed["environment_sha256"] == written_manifest.environment_sha256
+    assert parsed["observatory_version"] == __version__
