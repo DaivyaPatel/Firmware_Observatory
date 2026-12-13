@@ -263,3 +263,76 @@ def test_normalizes_access_modes_and_validates_bitfield_masks() -> None:
     </peripherals></device>"""
     with pytest.raises(ValueError, match="Unsupported CMSIS-SVD access mode"):
         parse_svd_string(bad_access_xml)
+
+
+def test_handles_stm32_clusters_dim_expansions_and_missing_reset_values() -> None:
+    """Expands <cluster> and %s <dimIndex> arrays and tolerates missing/masked resetValue."""
+    xml_text = """<device><name>STM32_QUIRKS</name><peripherals>
+      <peripheral>
+        <name>TIM2</name>
+        <baseAddress>0x40000000</baseAddress>
+        <registers>
+          <register>
+            <name>CCR%s</name>
+            <dim>4</dim>
+            <dimIncrement>4</dimIncrement>
+            <dimIndex>1-4</dimIndex>
+            <addressOffset>0x34</addressOffset>
+            <resetValue>0x0000XXXX</resetValue>
+          </register>
+          <register>
+            <name>CR</name>
+            <addressOffset>0x00</addressOffset>
+            <resetValue/>
+            <fields>
+              <field>
+                <name>CH%s</name>
+                <dim>3</dim>
+                <dimIncrement>2</dimIncrement>
+                <dimIndex>A,B,C</dimIndex>
+                <bitOffset>0</bitOffset>
+                <bitWidth>2</bitWidth>
+              </field>
+            </fields>
+          </register>
+          <cluster>
+            <name>CH[%s]</name>
+            <dim>2</dim>
+            <dimIncrement>0x10</dimIncrement>
+            <addressOffset>0x50</addressOffset>
+            <register>
+              <name>CFG</name>
+              <addressOffset>0x00</addressOffset>
+            </register>
+            <register>
+              <name>VAL</name>
+              <addressOffset>0x04</addressOffset>
+            </register>
+          </cluster>
+        </registers>
+      </peripheral>
+    </peripherals></device>"""
+
+    device = parse_svd_string(xml_text)
+    regs = {r.name: r for r in device.peripherals[0].registers}
+
+    assert [(f"CCR{i}", regs[f"CCR{i}"].address_offset) for i in range(1, 5)] == [
+        ("CCR1", 0x34),
+        ("CCR2", 0x38),
+        ("CCR3", 0x3C),
+        ("CCR4", 0x40),
+    ]
+    assert regs["CCR1"].reset_value is None
+
+    cr = regs["CR"]
+    assert cr.reset_value is None
+    assert [(f.name, f.bit_offset, f.mask) for f in cr.fields] == [
+        ("CHA", 0, 0x03),
+        ("CHB", 2, 0x0C),
+        ("CHC", 4, 0x30),
+    ]
+
+    assert regs["CH0_CFG"].address_offset == 0x50
+    assert regs["CH0_VAL"].address_offset == 0x54
+    assert regs["CH1_CFG"].address_offset == 0x60
+    assert regs["CH1_VAL"].address_offset == 0x64

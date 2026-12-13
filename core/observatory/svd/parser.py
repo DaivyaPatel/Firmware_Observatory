@@ -17,6 +17,7 @@ from observatory.svd.models import (
 )
 
 _BIT_RANGE_RE = re.compile(r"^\s*\[(\d+)\s*:\s*(\d+)\]\s*$")
+_RANGE_INDEX_RE = re.compile(r"^\s*([0-9]+|[A-Za-z])\s*-\s*([0-9]+|[A-Za-z])\s*$")
 
 
 def _text(elem: ET.Element, tag: str, default: str = "") -> str:
@@ -42,9 +43,71 @@ def _optional_int(elem: ET.Element, tag: str) -> int | None:
     return _parse_int(raw)
 
 
+def _optional_reset_value(elem: ET.Element, tag: str = "resetValue") -> int | None:
+    raw = _text(elem, tag)
+    if not raw:
+        return None
+    lower = raw.lower()
+    if lower.startswith("0x"):
+        digits = lower[2:]
+        if not digits or any(ch not in "0123456789abcdef" for ch in digits):
+            return None
+        return int(digits, 16)
+    if lower.startswith(("#", "0b")):
+        body = lower[1:] if lower.startswith("#") else lower[2:]
+        if not body or any(ch not in "01" for ch in body):
+            return None
+        return int(body, 2)
+    if any(ch not in "0123456789" for ch in raw):
+        return None
+    return int(raw, 10)
+
+
 def _optional_str(elem: ET.Element, tag: str) -> str | None:
     raw = _text(elem, tag)
     return raw if raw else None
+
+
+def _expand_dim_indices(dim: int, dim_index_raw: str | None) -> list[str]:
+    if dim <= 0:
+        raise ValueError(f"SVD <dim> must be positive, got {dim}")
+    if not dim_index_raw:
+        return [str(i) for i in range(dim)]
+
+    raw = dim_index_raw.strip()
+    if "," in raw:
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if len(parts) != dim:
+            raise ValueError(f"SVD <dimIndex> count ({len(parts)}) does not match <dim> ({dim})")
+        return parts
+
+    match = _RANGE_INDEX_RE.match(raw)
+    if match:
+        start_tok, end_tok = match.group(1), match.group(2)
+        if start_tok.isdigit() and end_tok.isdigit():
+            start_i, end_i = int(start_tok), int(end_tok)
+            items = [str(i) for i in range(start_i, end_i + 1)]
+        elif (
+            len(start_tok) == 1 and len(end_tok) == 1 and start_tok.isalpha() and end_tok.isalpha()
+        ):
+            items = [chr(c) for c in range(ord(start_tok), ord(end_tok) + 1)]
+        else:
+            raise ValueError(f"Invalid SVD <dimIndex> range: {raw!r}")
+        if len(items) != dim:
+            raise ValueError(f"SVD <dimIndex> range length ({len(items)}) != <dim> ({dim})")
+        return items
+
+    if dim == 1:
+        return [raw]
+    raise ValueError(f"Cannot expand SVD <dimIndex> {raw!r} for dim={dim}")
+
+
+def _format_dim_name(template: str, idx: str) -> str:
+    if "[%s]" in template:
+        return template.replace("[%s]", idx)
+    if "%s" in template:
+        return template.replace("%s", idx)
+    return f"{template}{idx}"
 
 
 def _parse_enumerated_values(field_elem: ET.Element) -> list[SvdEnumeratedValue]:
@@ -95,17 +158,44 @@ def _parse_field_bits(field_elem: ET.Element) -> tuple[int, int]:
     raise ValueError(f"SVD field '{name}' is missing valid bit range metadata")
 
 
-def _parse_field(field_elem: ET.Element, default_access: AccessMode | None = None) -> SvdField:
+def _parse_field(
+    field_elem: ET.Element, default_access: AccessMode | None = None
+) -> list[SvdField]:
     bit_offset, bit_width = _parse_field_bits(field_elem)
     raw_access = _optional_str(field_elem, "access")
-    return SvdField(
-        name=_text(field_elem, "name"),
-        description=_text(field_elem, "description"),
-        bit_offset=bit_offset,
-        bit_width=bit_width,
-        access=normalize_access_mode(raw_access) if raw_access is not None else default_access,
-        enumerated_values=_parse_enumerated_values(field_elem),
-    )
+    access = normalize_access_mode(raw_access) if raw_access is not None else default_access
+    name_tmpl = _text(field_elem, "name")
+    desc = _text(field_elem, "description")
+    enum_vals = _parse_enumerated_values(field_elem)
+
+    dim = _optional_int(field_elem, "dim")
+    if dim is None:
+        return [
+            SvdField(
+                name=name_tmpl,
+                description=desc,
+                bit_offset=bit_offset,
+                bit_width=bit_width,
+                access=access,
+                enumerated_values=enum_vals,
+            )
+        ]
+
+    dim_inc = _optional_int(field_elem, "dimIncrement")
+    if dim_inc is None:
+        dim_inc = bit_width
+    indices = _expand_dim_indices(dim, _optional_str(field_elem, "dimIndex"))
+    return [
+        SvdField(
+            name=_format_dim_name(name_tmpl, idx),
+            description=desc,
+            bit_offset=bit_offset + (i * dim_inc),
+            bit_width=bit_width,
+            access=access,
+            enumerated_values=[ev.model_copy(deep=True) for ev in enum_vals],
+        )
+        for i, idx in enumerate(indices)
+    ]
 
 
 def _parse_register(
@@ -113,11 +203,13 @@ def _parse_register(
     default_size: int,
     default_access: AccessMode | None,
     default_reset: int | None,
-) -> SvdRegister:
+    name_prefix: str = "",
+    base_offset: int = 0,
+) -> list[SvdRegister]:
     reg_size = _optional_int(reg_elem, "size") or default_size
     raw_access = _optional_str(reg_elem, "access")
     reg_access = normalize_access_mode(raw_access) if raw_access is not None else default_access
-    reg_reset = _optional_int(reg_elem, "resetValue")
+    reg_reset = _optional_reset_value(reg_elem, "resetValue")
     if reg_reset is None:
         reg_reset = default_reset
 
@@ -125,18 +217,110 @@ def _parse_register(
     fields_container = reg_elem.find("fields")
     if fields_container is not None:
         for field_elem in fields_container.findall("field"):
-            fields.append(_parse_field(field_elem, default_access=reg_access))
+            fields.extend(_parse_field(field_elem, default_access=reg_access))
 
-    return SvdRegister(
-        name=_text(reg_elem, "name"),
-        description=_text(reg_elem, "description"),
-        address_offset=_parse_int(_text(reg_elem, "addressOffset", "0")),
-        size=reg_size,
-        access=reg_access,
-        reset_value=reg_reset,
-        fields=fields,
-        derived_from=reg_elem.attrib.get("derivedFrom"),
-    )
+    name_tmpl = _text(reg_elem, "name")
+    rel_offset = _parse_int(_text(reg_elem, "addressOffset", "0"))
+    desc = _text(reg_elem, "description")
+    derived_from = reg_elem.attrib.get("derivedFrom")
+
+    dim = _optional_int(reg_elem, "dim")
+    if dim is None:
+        full_name = f"{name_prefix}_{name_tmpl}" if name_prefix else name_tmpl
+        return [
+            SvdRegister(
+                name=full_name,
+                description=desc,
+                address_offset=base_offset + rel_offset,
+                size=reg_size,
+                access=reg_access,
+                reset_value=reg_reset,
+                fields=fields,
+                derived_from=derived_from,
+            )
+        ]
+
+    dim_inc = _optional_int(reg_elem, "dimIncrement")
+    if dim_inc is None:
+        dim_inc = reg_size // 8
+    indices = _expand_dim_indices(dim, _optional_str(reg_elem, "dimIndex"))
+    expanded: list[SvdRegister] = []
+    for i, idx in enumerate(indices):
+        expanded_name = _format_dim_name(name_tmpl, idx)
+        full_name = f"{name_prefix}_{expanded_name}" if name_prefix else expanded_name
+        expanded.append(
+            SvdRegister(
+                name=full_name,
+                description=desc,
+                address_offset=base_offset + rel_offset + (i * dim_inc),
+                size=reg_size,
+                access=reg_access,
+                reset_value=reg_reset,
+                fields=[f.model_copy(deep=True) for f in fields],
+                derived_from=derived_from,
+            )
+        )
+    return expanded
+
+
+def _parse_cluster(
+    cluster_elem: ET.Element,
+    default_size: int,
+    default_access: AccessMode | None,
+    default_reset: int | None,
+    name_prefix: str = "",
+    base_offset: int = 0,
+) -> list[SvdRegister]:
+    cluster_size = _optional_int(cluster_elem, "size") or default_size
+    raw_access = _optional_str(cluster_elem, "access")
+    cluster_access = normalize_access_mode(raw_access) if raw_access is not None else default_access
+    cluster_reset = _optional_reset_value(cluster_elem, "resetValue")
+    if cluster_reset is None:
+        cluster_reset = default_reset
+
+    name_tmpl = _text(cluster_elem, "name")
+    rel_offset = _parse_int(_text(cluster_elem, "addressOffset", "0"))
+    dim = _optional_int(cluster_elem, "dim")
+
+    if dim is None:
+        instances = [(name_tmpl, base_offset + rel_offset)]
+    else:
+        dim_inc = _optional_int(cluster_elem, "dimIncrement")
+        if dim_inc is None:
+            raise ValueError(f"SVD <cluster> '{name_tmpl}' has <dim> without <dimIncrement>")
+        indices = _expand_dim_indices(dim, _optional_str(cluster_elem, "dimIndex"))
+        instances = [
+            (_format_dim_name(name_tmpl, idx), base_offset + rel_offset + (i * dim_inc))
+            for i, idx in enumerate(indices)
+        ]
+
+    results: list[SvdRegister] = []
+    for inst_name, inst_offset in instances:
+        combined_prefix = f"{name_prefix}_{inst_name}" if name_prefix else inst_name
+        for child in cluster_elem:
+            if child.tag == "register":
+                results.extend(
+                    _parse_register(
+                        child,
+                        default_size=cluster_size,
+                        default_access=cluster_access,
+                        default_reset=cluster_reset,
+                        name_prefix=combined_prefix,
+                        base_offset=inst_offset,
+                    )
+                )
+            elif child.tag == "cluster":
+                results.extend(
+                    _parse_cluster(
+                        child,
+                        default_size=cluster_size,
+                        default_access=cluster_access,
+                        default_reset=cluster_reset,
+                        name_prefix=combined_prefix,
+                        base_offset=inst_offset,
+                    )
+                )
+    return results
 
 
 def _parse_peripheral(
@@ -148,22 +332,32 @@ def _parse_peripheral(
     periph_size = _optional_int(periph_elem, "size") or device_width
     raw_access = _optional_str(periph_elem, "access")
     periph_access = normalize_access_mode(raw_access) if raw_access is not None else device_access
-    periph_reset = _optional_int(periph_elem, "resetValue")
+    periph_reset = _optional_reset_value(periph_elem, "resetValue")
     if periph_reset is None:
         periph_reset = device_reset
 
     registers: list[SvdRegister] = []
     regs_container = periph_elem.find("registers")
     if regs_container is not None:
-        for reg_elem in regs_container.findall("register"):
-            registers.append(
-                _parse_register(
-                    reg_elem,
-                    default_size=periph_size,
-                    default_access=periph_access,
-                    default_reset=periph_reset,
+        for child in regs_container:
+            if child.tag == "register":
+                registers.extend(
+                    _parse_register(
+                        child,
+                        default_size=periph_size,
+                        default_access=periph_access,
+                        default_reset=periph_reset,
+                    )
                 )
-            )
+            elif child.tag == "cluster":
+                registers.extend(
+                    _parse_cluster(
+                        child,
+                        default_size=periph_size,
+                        default_access=periph_access,
+                        default_reset=periph_reset,
+                    )
+                )
 
     return SvdPeripheral(
         name=_text(periph_elem, "name"),
@@ -187,7 +381,7 @@ def parse_svd_string(xml_text: str) -> SvdDevice:
     address_unit_bits = _optional_int(root, "addressUnitBits") or 8
     width = _optional_int(root, "width") or 32
     device_access = normalize_access_mode(_optional_str(root, "access"))
-    device_reset = _optional_int(root, "resetValue")
+    device_reset = _optional_reset_value(root, "resetValue")
 
     peripherals: list[SvdPeripheral] = []
     periphs_container = root.find("peripherals")
