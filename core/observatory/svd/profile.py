@@ -6,9 +6,25 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 RegionKind = Literal["flash", "ram", "mmio", "system"]
+
+SUPPORTED_CORTEX_M_CORES = frozenset(
+    {
+        "cortex-m0",
+        "cortex-m0+",
+        "cortex-m1",
+        "cortex-m3",
+        "cortex-m4",
+        "cortex-m7",
+        "cortex-m23",
+        "cortex-m33",
+        "cortex-m35p",
+        "cortex-m55",
+        "cortex-m85",
+    }
+)
 
 
 def _parse_int_or_hex(value: Any) -> int:
@@ -43,6 +59,14 @@ class MemoryRegion(BaseModel):
         if len(set(normalized)) != len(normalized):
             raise ValueError(f"duplicate permission flags in {value!r}")
         return "".join(ch for ch in "rwx" if ch in normalized)
+
+    @model_validator(mode="after")
+    def _validate_32bit_bounds(self) -> MemoryRegion:
+        if self.end > 0xFFFF_FFFF:
+            raise ValueError(
+                f"region '{self.name}' exceeds 32-bit address space: end=0x{self.end:08X}"
+            )
+        return self
 
     @property
     def end(self) -> int:
@@ -83,6 +107,67 @@ class TargetProfile(BaseModel):
     svd_path: str = Field(min_length=1)
     renode_repl_path: str | None = None
     memory_regions: list[MemoryRegion] = Field(min_length=1)
+
+    @field_validator("architecture")
+    @classmethod
+    def _validate_architecture(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized != "arm-cortex-m":
+            raise ValueError(f"unsupported architecture '{value}', expected 'arm-cortex-m'")
+        return normalized
+
+    @field_validator("core")
+    @classmethod
+    def _validate_core(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in SUPPORTED_CORTEX_M_CORES:
+            raise ValueError(f"unsupported Cortex-M core '{value}'")
+        return normalized
+
+    @field_validator("endianness")
+    @classmethod
+    def _validate_endianness(cls, value: Literal["little", "big"]) -> Literal["little", "big"]:
+        if value != "little":
+            raise ValueError("ARM Cortex-M target profiles must be little-endian")
+        return value
+
+    @field_validator("thumb_only")
+    @classmethod
+    def _validate_thumb_only(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("ARM Cortex-M target profiles must have thumb_only=True")
+        return value
+
+    @field_validator("vector_alignment")
+    @classmethod
+    def _validate_vector_alignment(cls, value: int) -> int:
+        if value < 128 or (value & (value - 1)) != 0:
+            raise ValueError(f"vector_alignment must be a power of 2 >= 128, got {value}")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_memory_map(self) -> TargetProfile:
+        seen_names: set[str] = set()
+        for region in self.memory_regions:
+            key = region.name.lower()
+            if key in seen_names:
+                raise ValueError(f"duplicate memory region name '{region.name}'")
+            seen_names.add(key)
+
+        ordered = sorted(self.memory_regions, key=lambda r: (r.base, r.end))
+        for prev, curr in zip(ordered, ordered[1:], strict=False):
+            if curr.base <= prev.end:
+                raise ValueError(
+                    f"overlapping memory regions '{prev.name}' "
+                    f"(0x{prev.base:08X}-0x{prev.end:08X}) and '{curr.name}' "
+                    f"(0x{curr.base:08X}-0x{curr.end:08X})"
+                )
+
+        if not self.regions_of_kind("flash"):
+            raise ValueError("target profile must define at least one 'flash' memory region")
+        if not self.regions_of_kind("ram"):
+            raise ValueError("target profile must define at least one 'ram' memory region")
+        return self
 
     def regions_of_kind(self, kind: RegionKind) -> list[MemoryRegion]:
         """Return all memory regions matching the given kind."""

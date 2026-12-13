@@ -79,3 +79,145 @@ memory_regions:
     assert len(profile.regions_of_kind("flash")) == 1
     assert len(profile.regions_of_kind("ram")) == 1
     assert len(profile.regions_of_kind("mmio")) == 1
+
+
+def _base_regions() -> list[MemoryRegion]:
+    return [
+        MemoryRegion(
+            name="FLASH", base=0x0800_0000, size=0x0010_0000, permissions="rx", kind="flash"
+        ),
+        MemoryRegion(name="SRAM", base=0x2000_0000, size=0x0002_0000, permissions="rw", kind="ram"),
+    ]
+
+
+def test_rejects_32bit_overflow_and_overlapping_regions() -> None:
+    """Rejects regions overflowing 32-bit space, overlapping bounds, or duplicate names."""
+    with pytest.raises(ValidationError, match="32-bit"):
+        MemoryRegion(
+            name="OVERFLOW", base=0xFFFF_0000, size=0x0002_0000, permissions="rw", kind="ram"
+        )
+
+    with pytest.raises(ValidationError, match="overlapping"):
+        TargetProfile(
+            name="bad-overlap",
+            family="STM32F4",
+            core="cortex-m4",
+            svd_path="profiles/svd/STM32F407.svd",
+            memory_regions=[
+                MemoryRegion(
+                    name="FLASH", base=0x0800_0000, size=0x0010_0000, permissions="rx", kind="flash"
+                ),
+                MemoryRegion(
+                    name="BOOT", base=0x080F_0000, size=0x0002_0000, permissions="rx", kind="flash"
+                ),
+                MemoryRegion(
+                    name="SRAM", base=0x2000_0000, size=0x0002_0000, permissions="rw", kind="ram"
+                ),
+            ],
+        )
+
+    with pytest.raises(ValidationError, match="duplicate"):
+        TargetProfile(
+            name="bad-dup",
+            family="STM32F4",
+            core="cortex-m4",
+            svd_path="profiles/svd/STM32F407.svd",
+            memory_regions=[
+                MemoryRegion(
+                    name="FLASH", base=0x0800_0000, size=0x0008_0000, permissions="rx", kind="flash"
+                ),
+                MemoryRegion(
+                    name="flash", base=0x0808_0000, size=0x0008_0000, permissions="rx", kind="flash"
+                ),
+                MemoryRegion(
+                    name="SRAM", base=0x2000_0000, size=0x0002_0000, permissions="rw", kind="ram"
+                ),
+            ],
+        )
+
+
+def test_allows_adjacent_non_overlapping_regions() -> None:
+    """Allows back-to-back regions where prev.end + 1 == curr.base."""
+    profile = TargetProfile(
+        name="adjacent-ok",
+        family="STM32F4",
+        core="cortex-m4",
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=[
+            MemoryRegion(
+                name="BOOT", base=0x0800_0000, size=0x0001_0000, permissions="rx", kind="flash"
+            ),
+            MemoryRegion(
+                name="APP", base=0x0801_0000, size=0x000F_0000, permissions="rx", kind="flash"
+            ),
+            MemoryRegion(
+                name="SRAM", base=0x2000_0000, size=0x0002_0000, permissions="rw", kind="ram"
+            ),
+        ],
+    )
+    assert len(profile.regions_of_kind("flash")) == 2
+
+
+def test_enforces_cortex_m_architecture_constraints() -> None:
+    """Rejects non-Cortex-M architectures, big-endian, non-Thumb, bad alignment, or missing RAM."""
+    with pytest.raises(ValidationError, match="architecture"):
+        TargetProfile(
+            name="bad-arch",
+            family="ESP32",
+            architecture="xtensa",
+            core="cortex-m4",
+            svd_path="a.svd",
+            memory_regions=_base_regions(),
+        )
+
+    with pytest.raises(ValidationError, match="core"):
+        TargetProfile(
+            name="bad-core",
+            family="STM32",
+            core="cortex-a53",
+            svd_path="a.svd",
+            memory_regions=_base_regions(),
+        )
+
+    with pytest.raises(ValidationError, match="little-endian"):
+        TargetProfile(
+            name="bad-endian",
+            family="STM32F4",
+            core="cortex-m4",
+            endianness="big",
+            svd_path="a.svd",
+            memory_regions=_base_regions(),
+        )
+
+    with pytest.raises(ValidationError, match="thumb_only"):
+        TargetProfile(
+            name="bad-thumb",
+            family="STM32F4",
+            core="cortex-m4",
+            thumb_only=False,
+            svd_path="a.svd",
+            memory_regions=_base_regions(),
+        )
+
+    with pytest.raises(ValidationError, match="vector_alignment"):
+        TargetProfile(
+            name="bad-align",
+            family="STM32F4",
+            core="cortex-m4",
+            vector_alignment=192,
+            svd_path="a.svd",
+            memory_regions=_base_regions(),
+        )
+
+    with pytest.raises(ValidationError, match="ram"):
+        TargetProfile(
+            name="no-ram",
+            family="STM32F4",
+            core="cortex-m4",
+            svd_path="a.svd",
+            memory_regions=[
+                MemoryRegion(
+                    name="FLASH", base=0x0800_0000, size=0x0010_0000, permissions="rx", kind="flash"
+                ),
+            ],
+        )
