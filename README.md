@@ -1,0 +1,48 @@
+# Firmware Observatory
+
+**Binary-Level Hardware Behavior Recovery and Regression Testing for Embedded Firmware**
+
+Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside microcontroller peripheral descriptions (CMSIS-SVD) to recover hardware interactions, identify behaviorally significant differences between firmware versions, and verify regressions through deterministic Renode emulation and physical hardware validation.
+
+---
+
+## Core Workflow
+
+1. **Binary Loading & Vector Recovery** — Parse ELF or raw binary images into a structured memory model with ranked Cortex-M vector table hypotheses.
+2. **Hardware Interaction Recovery** — Analyze Ghidra P-Code to recover MMIO register accesses, bitmasks, interrupt reachability, and data-flow relationships mapped to CMSIS-SVD definitions.
+3. **Driver Behavior Reconstruction** — Identify polling loops, timeout bounds, peripheral initialization, watchdog servicing, and interrupt-driven input paths.
+4. **Hardware-Aware Version Comparison** — Match functions across builds and prioritize differences affecting registers, bitmasks, timeouts, buffer bounds, and ISRs.
+5. **Differential Execution & Guided Fault Injection** — Replay deterministic scenarios and change-guided fuzzing campaigns in Renode with normalized observable traces.
+6. **Physical Hardware Validation** — Reproduce eligible emulator findings on physical STM32 silicon using a Raspberry Pi 4B experiment controller and SWD debug probe.
+
+---
+
+## Repository Structure
+
+```text
+Firmware_Observatory/
+├── core/
+│   └── observatory/          # Core Python analysis, diffing, emulation, and CLI packages
+│       ├── loader/           # Binary loading & Cortex-M vector table recovery
+│       ├── svd/              # Target profiles & CMSIS-SVD parser/index
+│       ├── ghidra_bridge/    # Ghidra headless orchestration & export ingestion
+│       ├── driver_analysis/  # Driver pattern & timeout reconstruction
+│       ├── diff/             # Hardware-aware function matching & change prioritization
+│       ├── emulation/        # Renode scenario runner, trace normalizer & invariants
+│       ├── fuzzer/           # Change-guided fault injection & replay bundling
+│       ├── hw_validation/    # Hardware-in-the-loop validation orchestration
+│       ├── storage/          # SQLite metadata index & artifact store
+│       └── reporting/        # Report generation
+├── ghidra_ext/               # Java/Gradle Ghidra headless extension for P-Code analysis
+├── emulation/                # Renode platform templates, scenarios & custom C# peripherals
+├── hw_controller/            # Raspberry Pi 4B controller & SWD debug probe scripts
+├── corpus/                   # Evaluation firmware targets & test builds
+├── profiles/                 # Declarative MCU target profiles & CMSIS-SVD files
+└── tests/                    # Unit, integration, and fixture test suites
+```
+
+---
+
+## Status
+
+- Initial monorepo layout and package structure initialized.

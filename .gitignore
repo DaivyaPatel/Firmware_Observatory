@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Java / Gradle (ghidra_ext)
+.gradle/
+ghidra_ext/build/
+ghidra_ext/out/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# C / ARM Firmware Builds
+corpus/**/build/
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+*.su
+
+# Ghidra Temporary Projects & Locks
+*.gpr
+*.rep/
+*.lock
+*.lock~
+
+# Renode & Emulation Outputs
+emulation/**/logs/
+*.log
+*.sr
+
+# Observatory Runtime Artifacts & SQLite
+artifacts/
+*.db
+*.sqlite
+*.sqlite3
+report.html
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Local Planning & Internal Reference
+docs/
+
