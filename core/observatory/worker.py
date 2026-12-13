@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import signal
 import subprocess
@@ -22,6 +23,55 @@ class WorkerResult(BaseModel):
     stderr: str = ""
     timed_out: bool = False
     duration_s: float = Field(ge=0.0)
+    peak_rss_kb: int | None = Field(default=None, ge=0)
+
+
+class _ProcessMemoryCounters(ctypes.Structure):
+    _fields_ = [
+        ("cb", ctypes.c_uint32),
+        ("PageFaultCount", ctypes.c_uint32),
+        ("PeakWorkingSetSize", ctypes.c_size_t),
+        ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+    ]
+
+
+def _get_peak_rss_kb(proc: subprocess.Popen[str]) -> int | None:
+    """Best-effort peak RSS memory (in KiB) for a subprocess."""
+    if sys.platform == "win32":
+        handle = getattr(proc, "_handle", None)
+        if handle is None:
+            return None
+        counters = _ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(_ProcessMemoryCounters)
+        try:
+            psapi = ctypes.WinDLL("psapi")
+            ok = psapi.GetProcessMemoryInfo(
+                ctypes.c_void_p(int(handle)),
+                ctypes.byref(counters),
+                counters.cb,
+            )
+            if ok:
+                return int(counters.PeakWorkingSetSize // 1024)
+        except OSError:
+            return None
+        return None
+
+    status_path = Path(f"/proc/{proc.pid}/status")
+    try:
+        for line in status_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("VmHWM:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    return int(parts[1])
+    except OSError:
+        return None
+    return None
 
 
 def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
@@ -108,6 +158,7 @@ class WorkerRunner:
                 proc.kill()
                 stdout, stderr = proc.communicate()
 
+        peak_rss_kb = _get_peak_rss_kb(proc)
         duration_s = max(0.0, time.monotonic() - start)
         return WorkerResult(
             command=cmd_list,
@@ -116,4 +167,5 @@ class WorkerRunner:
             stderr=stderr,
             timed_out=timed_out,
             duration_s=round(duration_s, 4),
+            peak_rss_kb=peak_rss_kb,
         )

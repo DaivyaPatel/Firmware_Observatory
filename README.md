@@ -81,11 +81,3 @@ cd ghidra_ext
 gradle build
 gradle test
 ```
-
----
-
-## Current Progress
-
-- Monorepo layout, Python package (`pyproject.toml`), `observatory` CLI, pre-commit hooks, and baseline smoke tests
-- Java 17+ Gradle project (`ghidra_ext/`) with pinned Ghidra 11.3.1 discovery, JAR dependencies, and JUnit 5 test harness
-- Isolated subprocess `WorkerRunner` with wall-clock timeouts and process-tree cleanup

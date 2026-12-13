@@ -10,13 +10,16 @@ from observatory.worker import WorkerRunner
 
 
 def test_worker_runner_success() -> None:
-    """Captures stdout and exit code 0 for a normal command."""
+    """Captures stdout, duration, peak RSS, and exit code 0 for a normal command."""
     runner = WorkerRunner(default_timeout_s=10.0)
     result = runner.run([sys.executable, "-c", "print('hello observatory')"])
     assert result.exit_code == 0
     assert result.timed_out is False
     assert "hello observatory" in result.stdout
     assert result.duration_s >= 0.0
+    if sys.platform == "win32":
+        assert result.peak_rss_kb is not None
+        assert result.peak_rss_kb > 0
 
 
 def test_worker_runner_nonzero_exit() -> None:
