@@ -43,6 +43,29 @@ Firmware_Observatory/
 
 ---
 
+## Installation (Development)
+
+Requires **Python 3.11+**.
+
+```bash
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+
+pip install -e ".[dev]"
+observatory --version
+```
+
+### Code Quality Checks
+
+```bash
+ruff check core tests
+mypy core
+pytest
+```
+
+---
+
 ## Status
 
-- Initial monorepo layout and package structure initialized.
+- Initial monorepo layout, Python package configuration (`pyproject.toml`), and `observatory` CLI entry point configured.
