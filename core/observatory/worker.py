@@ -1,0 +1,119 @@
+"""Isolated subprocess runner with wall-clock timeouts and process-tree cleanup."""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+
+class WorkerResult(BaseModel):
+    """Result captured from an isolated worker subprocess."""
+
+    command: list[str]
+    exit_code: int | None
+    stdout: str = ""
+    stderr: str = ""
+    timed_out: bool = False
+    duration_s: float = Field(ge=0.0)
+
+
+def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+    """Terminate a process and all of its descendants across Windows and POSIX."""
+    if proc.poll() is not None:
+        return
+
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        try:
+            pgid = os.getpgid(proc.pid)
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    if proc.poll() is None:
+        proc.kill()
+
+
+class WorkerRunner:
+    """Executes external tools (Ghidra, Renode, OpenOCD) with strict timeout guards."""
+
+    def __init__(self, default_timeout_s: float = 300.0) -> None:
+        if default_timeout_s <= 0:
+            raise ValueError(f"default_timeout_s must be positive, got {default_timeout_s}")
+        self.default_timeout_s = default_timeout_s
+
+    def run(
+        self,
+        command: Sequence[str],
+        *,
+        cwd: Path | str | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout_s: float | None = None,
+    ) -> WorkerResult:
+        """Run a command in an isolated process group and enforce a wall-clock timeout."""
+        cmd_list = [str(part) for part in command]
+        if not cmd_list:
+            raise ValueError("command must not be empty")
+
+        effective_timeout = self.default_timeout_s if timeout_s is None else timeout_s
+        if effective_timeout <= 0:
+            raise ValueError(f"timeout_s must be positive, got {effective_timeout}")
+
+        merged_env = os.environ.copy()
+        if env is not None:
+            merged_env.update(env)
+
+        popen_kwargs: dict[str, object] = {
+            "cwd": str(cwd) if cwd is not None else None,
+            "env": merged_env,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
+        if sys.platform == "win32":
+            popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            popen_kwargs["start_new_session"] = True
+
+        start = time.monotonic()
+        proc = subprocess.Popen(cmd_list, **popen_kwargs)  # type: ignore[call-overload]
+
+        timed_out = False
+        stdout = ""
+        stderr = ""
+
+        try:
+            stdout, stderr = proc.communicate(timeout=effective_timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _kill_process_tree(proc)
+            try:
+                stdout, stderr = proc.communicate(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                stdout, stderr = proc.communicate()
+
+        duration_s = max(0.0, time.monotonic() - start)
+        return WorkerResult(
+            command=cmd_list,
+            exit_code=None if timed_out else proc.returncode,
+            stdout=stdout,
+            stderr=stderr,
+            timed_out=timed_out,
+            duration_s=round(duration_s, 4),
+        )
