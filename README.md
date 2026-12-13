@@ -67,8 +67,19 @@ pytest
 
 Optional pre-commit hooks are configured in `.pre-commit-config.yaml`.
 
+### Ghidra Extension (`ghidra_ext/`)
+
+The static P-Code analysis extension targets **Ghidra 11.3.1** (pinned in `ghidra_ext/gradle.properties`).
+
+Configure your local Ghidra installation before building `ghidra_ext/`:
+
+```bash
+export GHIDRA_INSTALL_DIR=/path/to/ghidra_11.3.1_PUBLIC
+# Windows PowerShell: $env:GHIDRA_INSTALL_DIR = "C:\tools\ghidra_11.3.1_PUBLIC"
+```
+
 ---
 
 ## Status
 
-- Initial monorepo layout, Python package configuration (`pyproject.toml`), `observatory` CLI entry point, pre-commit hooks, and baseline smoke test suite configured.
+- Initial monorepo layout, Python package configuration (`pyproject.toml`), `observatory` CLI entry point, pre-commit hooks, baseline smoke tests, and Ghidra extension Gradle discovery (`ghidra_ext/`) configured.

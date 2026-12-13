@@ -1,0 +1,79 @@
+// Firmware Observatory — Ghidra Headless Analysis Extension
+//
+// Builds against a local Ghidra installation discovered via:
+//   1. Gradle property: -PGHIDRA_INSTALL_DIR=<path>
+//   2. Environment variable: GHIDRA_INSTALL_DIR=<path>
+
+plugins {
+    id 'java'
+}
+
+group = 'org.observatory'
+version = '0.1.0'
+
+def resolveGhidraInstallDir = {
+    def candidate = findProperty('GHIDRA_INSTALL_DIR') ?: System.getenv('GHIDRA_INSTALL_DIR')
+    if (candidate == null || candidate.toString().trim().isEmpty()) {
+        throw new GradleException(
+            "GHIDRA_INSTALL_DIR is not set.\n" +
+            "Set the environment variable GHIDRA_INSTALL_DIR or pass -PGHIDRA_INSTALL_DIR=/path/to/ghidra_${targetGhidraVersion}_PUBLIC"
+        )
+    }
+
+    def dir = file(candidate.toString().trim())
+    def appPropsFile = new File(dir, 'Ghidra/application.properties')
+    if (!dir.exists() || !appPropsFile.exists()) {
+        throw new GradleException(
+            "Invalid GHIDRA_INSTALL_DIR: '${dir.absolutePath}'.\n" +
+            "Expected '${appPropsFile.absolutePath}' to exist (target Ghidra version: ${targetGhidraVersion})."
+        )
+    }
+    return dir
+}
+
+def verifyGhidraVersion = { File ghidraDir ->
+    def appProps = new Properties()
+    new File(ghidraDir, 'Ghidra/application.properties').withInputStream { stream ->
+        appProps.load(stream)
+    }
+    def installedVersion = appProps.getProperty('application.version', 'unknown').trim()
+    def allowMismatch = (findProperty('allowGhidraVersionMismatch') ?: 'false').toString().toBoolean()
+
+    if (installedVersion != targetGhidraVersion) {
+        def msg = "Ghidra version mismatch: installed='${installedVersion}', pinned='${targetGhidraVersion}'."
+        if (allowMismatch) {
+            logger.warn("WARNING: ${msg} Continuing because allowGhidraVersionMismatch=true.")
+        } else {
+            throw new GradleException(
+                "${msg}\nUse Ghidra ${targetGhidraVersion} or pass -PallowGhidraVersionMismatch=true."
+            )
+        }
+    }
+    return installedVersion
+}
+
+ext.ghidraInstallDir = null
+ext.installedGhidraVersion = null
+
+// Resolve Ghidra installation lazily for build/compile tasks, while allowing
+// metadata tasks (e.g., `gradle tasks` or `gradle printGhidraConfig`) to run cleanly.
+tasks.register('printGhidraConfig') {
+    group = 'observatory'
+    description = 'Prints pinned Ghidra version and resolved GHIDRA_INSTALL_DIR status.'
+    doLast {
+        println "Pinned Ghidra Version : ${targetGhidraVersion}"
+        def envPath = findProperty('GHIDRA_INSTALL_DIR') ?: System.getenv('GHIDRA_INSTALL_DIR')
+        println "GHIDRA_INSTALL_DIR    : ${envPath ?: '<not set>'}"
+    }
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def requiresGhidra = taskGraph.allTasks.any { task ->
+        task.name in ['compileJava', 'compileTestJava', 'jar', 'build', 'test', 'check']
+    }
+    if (requiresGhidra) {
+        ext.ghidraInstallDir = resolveGhidraInstallDir()
+        ext.installedGhidraVersion = verifyGhidraVersion(ext.ghidraInstallDir)
+        logger.lifecycle("Using Ghidra ${ext.installedGhidraVersion} at ${ext.ghidraInstallDir.absolutePath}")
+    }
+}
