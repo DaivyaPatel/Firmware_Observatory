@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -221,3 +222,102 @@ def test_enforces_cortex_m_architecture_constraints() -> None:
                 ),
             ],
         )
+
+
+def test_profile_sha256_determinism_and_invalidation() -> None:
+    """Computes deterministic profile_sha256 and invalidates on any profile edit."""
+    p1 = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=_base_regions(),
+    )
+    p2 = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=list(reversed(_base_regions())),
+    )
+    p_modified = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        vector_alignment=512,
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=_base_regions(),
+    )
+
+    assert len(p1.profile_sha256) == 64
+    assert p1.profile_sha256 == p2.profile_sha256
+    assert p1.profile_sha256 != p_modified.profile_sha256
+
+    dumped = json.loads(p1.model_dump_json())
+    assert dumped["profile_sha256"] == p1.profile_sha256
+
+
+def test_profile_sha256_determinism_and_invalidation() -> None:
+    """Computes deterministic profile_sha256 and invalidates on any profile edit."""
+    p1 = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=_base_regions(),
+    )
+    p2 = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=list(reversed(_base_regions())),
+    )
+    p_modified = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        vector_alignment=512,
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=_base_regions(),
+    )
+
+    assert len(p1.profile_sha256) == 64
+    assert p1.profile_sha256 == p2.profile_sha256
+    assert p1.profile_sha256 != p_modified.profile_sha256
+
+    dumped = json.loads(p1.model_dump_json())
+    assert dumped["profile_sha256"] == p1.profile_sha256
+
+
+def test_profile_sha256_determinism_and_invalidation() -> None:
+    """Computes deterministic profile_sha256 and invalidates on any profile edit."""
+    p1 = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=_base_regions(),
+    )
+    p2 = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=list(reversed(_base_regions())),
+    )
+    p_modified = TargetProfile(
+        name="stm32f407vg",
+        family="STM32F4",
+        core="cortex-m4",
+        vector_alignment=512,
+        svd_path="profiles/svd/STM32F407.svd",
+        memory_regions=_base_regions(),
+    )
+
+    assert len(p1.profile_sha256) == 64
+    assert p1.profile_sha256 == p2.profile_sha256
+    assert p1.profile_sha256 != p_modified.profile_sha256
+
+    dumped = json.loads(p1.model_dump_json())
+    assert dumped["profile_sha256"] == p1.profile_sha256

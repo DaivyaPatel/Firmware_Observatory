@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 RegionKind = Literal["flash", "ram", "mmio", "system"]
 
@@ -168,6 +177,18 @@ class TargetProfile(BaseModel):
         if not self.regions_of_kind("ram"):
             raise ValueError("target profile must define at least one 'ram' memory region")
         return self
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def profile_sha256(self) -> str:
+        """Deterministic SHA-256 digest of the target profile configuration."""
+        payload = self.model_dump(exclude={"profile_sha256"})
+        payload["memory_regions"] = sorted(
+            payload["memory_regions"],
+            key=lambda r: (r["base"], r["name"]),
+        )
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     def regions_of_kind(self, kind: RegionKind) -> list[MemoryRegion]:
         """Return all memory regions matching the given kind."""
