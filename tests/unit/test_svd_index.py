@@ -29,7 +29,7 @@ SAMPLE_SVD = """<device><name>IDX_TEST</name><peripherals>
 
 def test_svd_index_exact_and_subregister_byte_offset_lookups() -> None:
     """Resolves exact 32-bit hits as well as 8/16-bit sub-register byte offsets."""
-    index = SvdIndex(parse_svd_string(SAMPLE_SVD))
+    index = SvdIndex(parse_svd_string(SAMPLE_SVD), include_scs=False)
     assert len(index) == 6
 
     hit = index.lookup_exact(0x4001_1000, access_width_bits=32)
@@ -84,7 +84,7 @@ def test_svd_index_lookup_latency_under_1ms() -> None:
         for p in range(20)
     ]
     index = SvdIndex(SvdDevice(name="PERF", peripherals=peripherals))
-    assert len(index) == 2000
+    assert len(index) >= 2000
 
     start = time.perf_counter()
     for i in range(500):
@@ -162,3 +162,48 @@ def test_decode_mask_and_value_on_uart_and_subregister_offsets() -> None:
     assert val_res.matched_fields[0].enumerated_name == "Bits9"
 
     assert index.decode_mask(0x4001_9000, 0x01) is None
+
+
+def test_builtin_cortex_m_scs_definitions_and_vendor_override() -> None:
+    """Resolves SysTick, NVIC, and SCB (VTOR/CFSR/HFSR) and respects vendor overrides."""
+    index = SvdIndex(SvdDevice(name="BARE_MCU"))
+
+    systick = index.decode_mask(0xE000_E010, 0x07)
+    assert systick is not None
+    assert systick.peripheral_name == "SysTick"
+    assert systick.register_name == "CTRL"
+    assert systick.field_names == ["ENABLE", "TICKINT", "CLKSOURCE"]
+
+    nvic_iser = index.lookup_exact(0xE000_E100)
+    assert nvic_iser is not None
+    assert (nvic_iser.peripheral.name, nvic_iser.svd_register.name) == ("NVIC", "ISER0")
+
+    nvic_icer1 = index.lookup_exact(0xE000_E184)
+    assert nvic_icer1 is not None
+    assert (nvic_icer1.peripheral.name, nvic_icer1.svd_register.name) == ("NVIC", "ICER1")
+
+    vtor = index.lookup_exact(0xE000_ED08)
+    assert vtor is not None
+    assert (vtor.peripheral.name, vtor.svd_register.name) == ("SCB", "VTOR")
+
+    cfsr = index.decode_mask(0xE000_ED28, (1 << 9) | (1 << 25))
+    assert cfsr is not None
+    assert cfsr.register_name == "CFSR"
+    assert cfsr.field_names == ["PRECISERR", "DIVBYZERO"]
+
+    # Vendor-defined SCB register overrides built-in definition at same address
+    custom_dev = SvdDevice(
+        name="CUSTOM_SCB",
+        peripherals=[
+            SvdPeripheral(
+                name="CUSTOM_SCB",
+                base_address=0xE000_ED00,
+                registers=[SvdRegister(name="CUSTOM_VTOR", address_offset=0x08)],
+            )
+        ],
+    )
+    custom_index = SvdIndex(custom_dev)
+    hits = custom_index.lookup(0xE000_ED08)
+    assert len(hits) == 1
+    assert hits[0].peripheral.name == "CUSTOM_SCB"
+    assert hits[0].svd_register.name == "CUSTOM_VTOR"

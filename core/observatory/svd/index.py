@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, Field
 
 from observatory.svd.models import SvdDevice, SvdField, SvdPeripheral, SvdRegister
+from observatory.svd.scs import build_cortex_m_scs_peripherals
 
 
 class RegisterLookupHit(BaseModel):
@@ -60,14 +61,17 @@ class _IntervalEntry:
 class SvdIndex:
     """Sorted interval index mapping (address, access_width) to SVD registers."""
 
-    def __init__(self, device: SvdDevice) -> None:
+    def __init__(self, device: SvdDevice, *, include_scs: bool = True) -> None:
         self.device = device
         entries: list[_IntervalEntry] = []
+        existing_addrs: set[int] = set()
+
         for periph in device.peripherals:
             for reg in periph.registers:
                 start = periph.base_address + reg.address_offset
                 size_bytes = max(1, (reg.size + 7) // 8)
                 end = start + size_bytes - 1
+                existing_addrs.add(start)
                 entries.append(
                     _IntervalEntry(
                         start=start,
@@ -76,6 +80,23 @@ class SvdIndex:
                         register=reg,
                     )
                 )
+
+        if include_scs:
+            for scs_periph in build_cortex_m_scs_peripherals():
+                for reg in scs_periph.registers:
+                    start = scs_periph.base_address + reg.address_offset
+                    if start in existing_addrs:
+                        continue
+                    size_bytes = max(1, (reg.size + 7) // 8)
+                    end = start + size_bytes - 1
+                    entries.append(
+                        _IntervalEntry(
+                            start=start,
+                            end=end,
+                            peripheral=scs_periph,
+                            register=reg,
+                        )
+                    )
 
         entries.sort(key=lambda e: (e.start, e.end, e.peripheral.name, e.register.name))
         self._entries = entries
