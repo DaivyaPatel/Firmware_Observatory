@@ -7,11 +7,13 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from observatory.svd.models import (
+    AccessMode,
     SvdDevice,
     SvdEnumeratedValue,
     SvdField,
     SvdPeripheral,
     SvdRegister,
+    normalize_access_mode,
 )
 
 _BIT_RANGE_RE = re.compile(r"^\s*\[(\d+)\s*:\s*(\d+)\]\s*$")
@@ -93,14 +95,15 @@ def _parse_field_bits(field_elem: ET.Element) -> tuple[int, int]:
     raise ValueError(f"SVD field '{name}' is missing valid bit range metadata")
 
 
-def _parse_field(field_elem: ET.Element) -> SvdField:
+def _parse_field(field_elem: ET.Element, default_access: AccessMode | None = None) -> SvdField:
     bit_offset, bit_width = _parse_field_bits(field_elem)
+    raw_access = _optional_str(field_elem, "access")
     return SvdField(
         name=_text(field_elem, "name"),
         description=_text(field_elem, "description"),
         bit_offset=bit_offset,
         bit_width=bit_width,
-        access=_optional_str(field_elem, "access"),
+        access=normalize_access_mode(raw_access) if raw_access is not None else default_access,
         enumerated_values=_parse_enumerated_values(field_elem),
     )
 
@@ -108,20 +111,21 @@ def _parse_field(field_elem: ET.Element) -> SvdField:
 def _parse_register(
     reg_elem: ET.Element,
     default_size: int,
-    default_access: str | None,
+    default_access: AccessMode | None,
     default_reset: int | None,
 ) -> SvdRegister:
+    reg_size = _optional_int(reg_elem, "size") or default_size
+    raw_access = _optional_str(reg_elem, "access")
+    reg_access = normalize_access_mode(raw_access) if raw_access is not None else default_access
+    reg_reset = _optional_int(reg_elem, "resetValue")
+    if reg_reset is None:
+        reg_reset = default_reset
+
     fields: list[SvdField] = []
     fields_container = reg_elem.find("fields")
     if fields_container is not None:
         for field_elem in fields_container.findall("field"):
-            fields.append(_parse_field(field_elem))
-
-    reg_size = _optional_int(reg_elem, "size") or default_size
-    reg_access = _optional_str(reg_elem, "access") or default_access
-    reg_reset = _optional_int(reg_elem, "resetValue")
-    if reg_reset is None:
-        reg_reset = default_reset
+            fields.append(_parse_field(field_elem, default_access=reg_access))
 
     return SvdRegister(
         name=_text(reg_elem, "name"),
@@ -138,11 +142,12 @@ def _parse_register(
 def _parse_peripheral(
     periph_elem: ET.Element,
     device_width: int,
-    device_access: str | None,
+    device_access: AccessMode | None,
     device_reset: int | None,
 ) -> SvdPeripheral:
     periph_size = _optional_int(periph_elem, "size") or device_width
-    periph_access = _optional_str(periph_elem, "access") or device_access
+    raw_access = _optional_str(periph_elem, "access")
+    periph_access = normalize_access_mode(raw_access) if raw_access is not None else device_access
     periph_reset = _optional_int(periph_elem, "resetValue")
     if periph_reset is None:
         periph_reset = device_reset
@@ -181,7 +186,7 @@ def parse_svd_string(xml_text: str) -> SvdDevice:
 
     address_unit_bits = _optional_int(root, "addressUnitBits") or 8
     width = _optional_int(root, "width") or 32
-    device_access = _optional_str(root, "access")
+    device_access = normalize_access_mode(_optional_str(root, "access"))
     device_reset = _optional_int(root, "resetValue")
 
     peripherals: list[SvdPeripheral] = []

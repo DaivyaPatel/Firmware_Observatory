@@ -2,7 +2,47 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
+
+AccessMode = Literal["read-only", "write-only", "read-write", "writeOnce", "read-writeOnce"]
+
+_ACCESS_ALIASES: dict[str, AccessMode] = {
+    "read-only": "read-only",
+    "readonly": "read-only",
+    "ro": "read-only",
+    "r": "read-only",
+    "write-only": "write-only",
+    "writeonly": "write-only",
+    "wo": "write-only",
+    "w": "write-only",
+    "read-write": "read-write",
+    "readwrite": "read-write",
+    "rw": "read-write",
+    "r/w": "read-write",
+    "writeonce": "writeOnce",
+    "write-once": "writeOnce",
+    "w1c": "writeOnce",
+    "read-writeonce": "read-writeOnce",
+    "read-write-once": "read-writeOnce",
+}
+
+
+def normalize_access_mode(value: str | None) -> AccessMode | None:
+    """Normalize CMSIS-SVD access mode strings to canonical SVD values."""
+    if value is None:
+        return None
+    key = value.strip().lower().replace("_", "-")
+    if not key:
+        return None
+    normalized = _ACCESS_ALIASES.get(key)
+    if normalized is None:
+        raise ValueError(f"Unsupported CMSIS-SVD access mode: {value!r}")
+    return normalized
+
+
+NormalizedAccess = Annotated[AccessMode | None, BeforeValidator(normalize_access_mode)]
 
 
 class SvdEnumeratedValue(BaseModel):
@@ -21,8 +61,16 @@ class SvdField(BaseModel):
     description: str = ""
     bit_offset: int = Field(ge=0, le=63)
     bit_width: int = Field(gt=0, le=64)
-    access: str | None = None
+    access: NormalizedAccess = None
     enumerated_values: list[SvdEnumeratedValue] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_bit_span(self) -> SvdField:
+        if self.bit_offset + self.bit_width > 64:
+            raise ValueError(
+                f"Field '{self.name}' [{self.msb}:{self.lsb}] exceeds 64-bit register bounds"
+            )
+        return self
 
     @property
     def lsb(self) -> int:
@@ -39,6 +87,11 @@ class SvdField(BaseModel):
         """Bitmask aligned to the field's bit offset."""
         return ((1 << self.bit_width) - 1) << self.bit_offset
 
+    @property
+    def bit_range(self) -> str:
+        """Formatted CMSIS-SVD [msb:lsb] bit range string."""
+        return f"[{self.msb}:{self.lsb}]"
+
 
 class SvdRegister(BaseModel):
     """Register definition inside a CMSIS-SVD peripheral."""
@@ -47,10 +100,14 @@ class SvdRegister(BaseModel):
     description: str = ""
     address_offset: int = Field(ge=0)
     size: int = Field(default=32, gt=0)
-    access: str | None = None
+    access: NormalizedAccess = None
     reset_value: int | None = None
     fields: list[SvdField] = Field(default_factory=list)
     derived_from: str | None = None
+
+    def matching_fields(self, mask: int) -> list[SvdField]:
+        """Return all fields whose bitmask overlaps with the given mask."""
+        return [field for field in self.fields if (field.mask & mask) != 0]
 
 
 class SvdPeripheral(BaseModel):
@@ -60,7 +117,7 @@ class SvdPeripheral(BaseModel):
     description: str = ""
     base_address: int = Field(ge=0)
     group_name: str | None = None
-    access: str | None = None
+    access: NormalizedAccess = None
     reset_value: int | None = None
     size: int = Field(default=32, gt=0)
     registers: list[SvdRegister] = Field(default_factory=list)

@@ -197,3 +197,69 @@ def test_rejects_cyclic_or_unknown_derived_from() -> None:
     </peripherals></device>"""
     with pytest.raises(ValueError, match="Unknown"):
         parse_svd_string(missing_xml)
+
+
+def test_normalizes_access_modes_and_validates_bitfield_masks() -> None:
+    """Normalizes shorthand access modes, inherits defaults, and validates bitfield spans."""
+    xml_text = """<device><name>ACC</name><peripherals>
+      <peripheral>
+        <name>IWDG</name>
+        <baseAddress>0x40003000</baseAddress>
+        <access>RW</access>
+        <registers>
+          <register>
+            <name>KR</name>
+            <addressOffset>0x00</addressOffset>
+            <access>WO</access>
+            <fields>
+              <field>
+                <name>KEY</name>
+                <bitRange>[15:0]</bitRange>
+              </field>
+              <field>
+                <name>FLAG</name>
+                <bitOffset>16</bitOffset>
+                <bitWidth>1</bitWidth>
+                <access>write-once</access>
+              </field>
+            </fields>
+          </register>
+          <register>
+            <name>SR</name>
+            <addressOffset>0x0C</addressOffset>
+            <access>RO</access>
+            <fields>
+              <field>
+                <name>PVU</name>
+                <bitOffset>0</bitOffset>
+                <bitWidth>1</bitWidth>
+              </field>
+            </fields>
+          </register>
+        </registers>
+      </peripheral>
+    </peripherals></device>"""
+
+    device = parse_svd_string(xml_text)
+    iwdg = device.peripherals[0]
+    assert iwdg.access == "read-write"
+
+    kr, sr = iwdg.registers
+    assert kr.access == "write-only"
+    assert kr.fields[0].access == "write-only"
+    assert kr.fields[0].mask == 0xFFFF
+    assert kr.fields[0].bit_range == "[15:0]"
+    assert kr.fields[1].access == "writeOnce"
+    assert kr.fields[1].mask == 0x10000
+
+    assert sr.access == "read-only"
+    assert sr.fields[0].access == "read-only"
+    assert [f.name for f in kr.matching_fields(0x10001)] == ["KEY", "FLAG"]
+
+    bad_access_xml = """<device><name>BAD</name><peripherals>
+      <peripheral><name>P</name><baseAddress>0x40000000</baseAddress>
+        <access>invalid-mode</access>
+      </peripheral>
+    </peripherals></device>"""
+    with pytest.raises(ValueError, match="Unsupported CMSIS-SVD access mode"):
+        parse_svd_string(bad_access_xml)
