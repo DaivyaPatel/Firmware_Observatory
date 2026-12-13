@@ -11,6 +11,18 @@ plugins {
 group = 'org.observatory'
 version = '0.1.0'
 
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    mavenCentral()
+}
+
 def resolveGhidraInstallDir = {
     def candidate = findProperty('GHIDRA_INSTALL_DIR') ?: System.getenv('GHIDRA_INSTALL_DIR')
     if (candidate == null || candidate.toString().trim().isEmpty()) {
@@ -52,6 +64,15 @@ def verifyGhidraVersion = { File ghidraDir ->
     return installedVersion
 }
 
+def ghidraJarPaths = [
+    'Ghidra/Framework/Utility/lib/Utility.jar',
+    'Ghidra/Framework/Generic/lib/Generic.jar',
+    'Ghidra/Framework/Project/lib/Project.jar',
+    'Ghidra/Framework/SoftwareModeling/lib/SoftwareModeling.jar',
+    'Ghidra/Features/Decompiler/lib/Decompiler.jar',
+    'Ghidra/Features/Base/lib/Base.jar',
+]
+
 ext.ghidraInstallDir = null
 ext.installedGhidraVersion = null
 
@@ -72,8 +93,28 @@ gradle.taskGraph.whenReady { taskGraph ->
         task.name in ['compileJava', 'compileTestJava', 'jar', 'build', 'test', 'check']
     }
     if (requiresGhidra) {
-        ext.ghidraInstallDir = resolveGhidraInstallDir()
-        ext.installedGhidraVersion = verifyGhidraVersion(ext.ghidraInstallDir)
-        logger.lifecycle("Using Ghidra ${ext.installedGhidraVersion} at ${ext.ghidraInstallDir.absolutePath}")
+        def ghidraDir = resolveGhidraInstallDir()
+        ext.ghidraInstallDir = ghidraDir
+        ext.installedGhidraVersion = verifyGhidraVersion(ghidraDir)
+        logger.lifecycle("Using Ghidra ${ext.installedGhidraVersion} at ${ghidraDir.absolutePath}")
+
+        def missingJars = ghidraJarPaths.findAll { relPath -> !new File(ghidraDir, relPath).exists() }
+        if (!missingJars.isEmpty()) {
+            throw new GradleException(
+                "Missing expected Ghidra JAR(s) under ${ghidraDir.absolutePath}:\n  - " +
+                missingJars.join('\n  - ')
+            )
+        }
+
+        dependencies {
+            ghidraJarPaths.each { relPath ->
+                implementation files(new File(ghidraDir, relPath))
+            }
+        }
     }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:unchecked', '-Xlint:deprecation']
 }
