@@ -62,6 +62,14 @@ Firmware_Observatory/
 
 ---
 
+## Sensor Gateway Firmware
+
+The STM32F407VG [linker script](corpus/sensor_gateway/memory.ld) uses 1 MiB flash
+and 128 KiB main SRAM, with a 4 KiB stack reservation. Startup uses
+`_sidata`, `_sdata`, `_edata`, `_sbss`, `_ebss` and `_estack`.
+Place `--defsym=_stack_size=<bytes>` before `-T` to change the stack reservation.
+Link assertions reject a missing vector table and static RAM overlapping the stack.
+
 ## Installation (Development)
 
 Requires **Python 3.11+**.
