@@ -48,6 +48,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
 
+      - name: Test firmware protocol parser
+        run: make -C corpus/sensor_gateway test
+
       - name: Verify ARM GCC and build firmware corpus if present
         run: |
           arm-none-eabi-gcc --version

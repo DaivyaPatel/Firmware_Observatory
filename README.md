@@ -77,7 +77,7 @@ handlers are weak Thumb aliases that application handlers can override.
 The vector order follows the [ST device definition](https://github.com/STMicroelectronics/cmsis-device-f4/blob/master/Source/Templates/gcc/startup_stm32f407xx.s).
 
 
-Build the blink firmware with GNU Make and the ARM GNU toolchain.
+Build the gateway firmware with GNU Make and the ARM GNU toolchain.
 
 ```bash
 make -C corpus/sensor_gateway
@@ -91,8 +91,12 @@ trap on failure. The busy-loop LED delay has no calibrated time guarantee.
 USART2 receive interrupts use PA3/AF7 at 115200 baud, 8N1. The receive ring holds
 255 bytes with one ISR producer and one main-loop consumer. Full buffers drop
 the newest byte. Errored bytes are discarded after the SR/DR clear sequence.
-The driver exposes error and overflow event counts. The current blink loop
-leaves received bytes queued for the upcoming protocol parser.
+The driver exposes error and overflow event counts. The main loop drains the receive ring and toggles PD12 for each valid frame.
+Frames use `AA len cmd payload[len] crc8`, with 0 to 64 payload bytes.
+CRC-8/SMBUS uses polynomial `0x07`, initial value zero, no reflection and no
+final XOR, covering length, command and payload. Oversized lengths and invalid
+checksums reset parsing. A sync byte inside payload is ordinary data.
+Run `make -C corpus/sensor_gateway test` for native parser tests.
 Renode boot and UART peripheral validation remain pending.
 
 ## Installation (Development)

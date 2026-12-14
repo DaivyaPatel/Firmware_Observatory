@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "uart_rx.h"
+#include "protocol.h"
 
 #define MMIO32(address) (*(volatile uint32_t *)(uintptr_t)(address))
 #define RCC_CR MMIO32(0x40023800u)
@@ -58,22 +59,27 @@ static void led_init(void)
         | (1u << (LED_PIN * 2u));
 }
 
-/* Bring-up delay only. Duration depends on compiler and execution model. */
-static void led_delay(void)
-{
-    for (uint32_t count = 0; count < 1000000u; ++count) {
-        __asm__ volatile ("nop");
-    }
-}
-
 int main(void)
 {
+    protocol_parser parser;
+    protocol_reset(&parser);
     led_init();
     uart_rx_init();
+    uint32_t errors = 0u;
+    uint32_t dropped = 0u;
+    bool led_on = false;
     for (;;) {
-        GPIOD_BSRR = LED_MASK;
-        led_delay();
-        GPIOD_BSRR = LED_MASK << 16;
-        led_delay();
+        uint32_t current_errors = uart_rx_error_count();
+        uint32_t current_dropped = uart_rx_drop_count();
+        if (current_errors != errors || current_dropped != dropped) {
+            protocol_reset(&parser);
+            errors = current_errors;
+            dropped = current_dropped;
+        }
+        uint8_t byte;
+        if (uart_rx_read(&byte) && protocol_feed(&parser, byte)) {
+            led_on = !led_on;
+            GPIOD_BSRR = led_on ? LED_MASK : LED_MASK << 16;
+        }
     }
 }

@@ -11,18 +11,27 @@ all: build/gateway.bin
 build:
 	mkdir -p build
 
-build/main.o: main.c uart_rx.h | build
+build/main.o: main.c uart_rx.h protocol.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
 build/uart_rx.o: uart_rx.c uart_rx.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
+build/protocol.o: protocol.c protocol.h | build
+	$(CC) $(CFLAGS) -c $< -o $@
+
 build/startup.o: startup.s | build
 	$(CC) -mcpu=cortex-m4 -mthumb -c $< -o $@
 
-build/gateway.elf: build/main.o build/uart_rx.o build/startup.o memory.ld
-	$(CC) $(CFLAGS) $(LDFLAGS) build/main.o build/uart_rx.o build/startup.o -o $@
+build/gateway.elf: build/main.o build/uart_rx.o build/protocol.o build/startup.o memory.ld
+	$(CC) $(CFLAGS) $(LDFLAGS) build/main.o build/uart_rx.o build/protocol.o build/startup.o -o $@
 	$(SIZE) $@
 
 build/gateway.bin: build/gateway.elf
 	$(OBJCOPY) -O binary $< $@
+
+HOST_CC ?= cc
+.PHONY: test
+test: | build
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I. ../../tests/firmware/test_protocol.c protocol.c -o build/test_protocol
+	./build/test_protocol
