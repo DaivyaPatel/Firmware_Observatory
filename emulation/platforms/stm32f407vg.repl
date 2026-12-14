@@ -23,3 +23,7 @@ UserLED: Miscellaneous.LED @ gpioPortD
 
 gpioPortD:
     12 -> UserLED@0
+
+// Match firmware's HSI/APB1 divide-by-one timer input.
+timer2:
+    frequency: 16000000

@@ -102,7 +102,12 @@ Run `make -C corpus/sensor_gateway test` or `python scripts/test_firmware.py`
 for native parser and UART queue tests. Local CI runs these tests alongside the
 Python checks. A native C compiler is required (GCC or Clang with LLD on Windows).
 Linux tests enable AddressSanitizer and UndefinedBehaviorSanitizer.
-Renode boot and UART peripheral validation remain pending.
+TIM2 counts milliseconds from the 16 MHz APB1 timer clock. The UART ISR
+timestamps queued bytes. An inter-byte gap of at least 100 ms resets an
+incomplete frame, including gaps within a queued burst. The main loop also
+expires incomplete frames while idle. Unsigned subtraction handles counter
+wrap provided processing continues within one counter period (about 49 days).
+Renode boot, UART and timer peripheral validation remain pending.
 
 ## Installation (Development)
 

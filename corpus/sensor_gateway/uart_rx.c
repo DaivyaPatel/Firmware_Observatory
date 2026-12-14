@@ -1,4 +1,5 @@
 #include "uart_rx.h"
+#include "frame_clock.h"
 
 #include <stdatomic.h>
 #include <stddef.h>
@@ -86,6 +87,7 @@ void USART2_IRQHandler(void)
             memory_order_relaxed);
         return;
     }
+    buffer[write_index].received_at_ms = frame_clock_now();
     buffer[write_index].value = byte;
     buffer[write_index].discontinuity = gap_pending;
     gap_pending = false;

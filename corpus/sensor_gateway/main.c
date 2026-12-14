@@ -3,6 +3,7 @@
 
 #include "uart_rx.h"
 #include "protocol.h"
+#include "frame_clock.h"
 
 #define MMIO32(address) (*(volatile uint32_t *)(uintptr_t)(address))
 #define RCC_CR MMIO32(0x40023800u)
@@ -64,17 +65,23 @@ int main(void)
     protocol_parser parser;
     protocol_reset(&parser);
     led_init();
+    frame_clock_init();
     uart_rx_init();
     bool led_on = false;
     for (;;) {
+        /* Sample time before checking the queue. A concurrently arriving
+         * byte is either consumed first or belongs after this idle sample.
+         */
+        uint32_t idle_time = frame_clock_now();
         uart_rx_byte byte;
         if (!uart_rx_read(&byte)) {
+            protocol_expire(&parser, idle_time);
             continue;
         }
         if (byte.discontinuity) {
             protocol_reset(&parser);
         }
-        if (protocol_feed(&parser, byte.value)) {
+        if (protocol_feed_timed(&parser, byte.value, byte.received_at_ms)) {
             led_on = !led_on;
             GPIOD_BSRR = led_on ? LED_MASK : LED_MASK << 16;
         }

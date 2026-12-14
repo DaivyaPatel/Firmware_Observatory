@@ -12,6 +12,7 @@ static uint8_t crc_update(uint8_t crc, uint8_t byte)
 void protocol_reset(protocol_parser *parser)
 {
     parser->state = PROTOCOL_WAIT_SYNC;
+    parser->last_byte_ms = 0u;
     parser->offset = 0u;
     parser->crc = 0u;
 }
@@ -62,4 +63,20 @@ bool protocol_feed(protocol_parser *parser, uint8_t byte)
     }
     }
     return false;
+}
+
+void protocol_expire(protocol_parser *parser, uint32_t now_ms)
+{
+    if (parser->state != PROTOCOL_WAIT_SYNC
+        && (uint32_t)(now_ms - parser->last_byte_ms) >= PROTOCOL_TIMEOUT_MS) {
+        protocol_reset(parser);
+    }
+}
+
+bool protocol_feed_timed(protocol_parser *parser, uint8_t byte, uint32_t received_at_ms)
+{
+    protocol_expire(parser, received_at_ms);
+    bool complete = protocol_feed(parser, byte);
+    parser->last_byte_ms = received_at_ms;
+    return complete;
 }

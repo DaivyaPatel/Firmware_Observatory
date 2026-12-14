@@ -13,20 +13,23 @@ all: build/gateway.bin
 build:
 	mkdir -p build
 
-build/main.o: main.c uart_rx.h protocol.h | build
+build/main.o: main.c uart_rx.h protocol.h frame_clock.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/uart_rx.o: uart_rx.c uart_rx.h | build
+build/uart_rx.o: uart_rx.c uart_rx.h frame_clock.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
 build/protocol.o: protocol.c protocol.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
+build/frame_clock.o: frame_clock.c frame_clock.h | build
+	$(CC) $(CFLAGS) -c $< -o $@
+
 build/startup.o: startup.s | build
 	$(CC) -mcpu=cortex-m4 -mthumb -c $< -o $@
 
-build/gateway.elf: build/main.o build/uart_rx.o build/protocol.o build/startup.o memory.ld
-	$(CC) $(CFLAGS) $(LDFLAGS) build/main.o build/uart_rx.o build/protocol.o build/startup.o -o $@
+build/gateway.elf: build/main.o build/uart_rx.o build/protocol.o build/frame_clock.o build/startup.o memory.ld
+	$(CC) $(CFLAGS) $(LDFLAGS) build/main.o build/uart_rx.o build/protocol.o build/frame_clock.o build/startup.o -o $@
 	$(SIZE) $@
 
 build/gateway.bin: build/gateway.elf

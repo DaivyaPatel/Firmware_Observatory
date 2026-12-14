@@ -1,6 +1,8 @@
 #include <stdint.h>
 #include "protocol.h"
 
+uint32_t frame_clock_now(void) { return 123u; }
+
 static volatile uint32_t status_register;
 static volatile uint32_t data_register;
 static volatile uint32_t configuration_register;
@@ -39,7 +41,7 @@ int main(void)
     receive(22u, RXNE | 8u);
     receive(33u, RXNE);
     /* The gap follows all earlier queued data, even if ISR runs ahead. */
-    if (!uart_rx_read(&byte) || byte.value != 11u || byte.discontinuity) return 2;
+    if (!uart_rx_read(&byte) || byte.received_at_ms != 123u || byte.value != 11u || byte.discontinuity) return 2;
     if (!uart_rx_read(&byte) || byte.value != 33u || !byte.discontinuity) return 3;
     if (uart_rx_read(&byte)) return 4;
 

@@ -12,6 +12,7 @@
  */
 typedef struct {
     uint8_t value;
+    uint32_t received_at_ms;
     /* Bytes were lost immediately before this queued byte. */
     bool discontinuity;
 } uart_rx_byte;

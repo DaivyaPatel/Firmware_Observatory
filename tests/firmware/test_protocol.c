@@ -71,5 +71,35 @@ int main(void)
     protocol_feed(&parser, 2u);
     protocol_reset(&parser); /* Timeout abort contract. */
     if (parser.state != PROTOCOL_WAIT_SYNC) return 11;
+    protocol_reset(&parser);
+    protocol_feed_timed(&parser, PROTOCOL_SYNC, 1000u);
+    protocol_expire(&parser, 1099u);
+    if (parser.state != PROTOCOL_READ_LENGTH) return 13;
+    protocol_expire(&parser, 1100u);
+    if (parser.state != PROTOCOL_WAIT_SYNC) return 14;
+
+    /* Queued bytes preserve the gap even when processed in one burst. */
+    protocol_feed_timed(&parser, PROTOCOL_SYNC, 2000u);
+    protocol_feed_timed(&parser, 0u, 2001u);
+    protocol_feed_timed(&parser, 0u, 2002u);
+    if (protocol_feed_timed(&parser, 0u, 2102u)) return 15;
+    if (parser.state != PROTOCOL_WAIT_SYNC) return 16;
+    protocol_feed_timed(&parser, PROTOCOL_SYNC, 2103u);
+    protocol_feed_timed(&parser, 0u, 2104u);
+    protocol_feed_timed(&parser, 0u, 2105u);
+    if (!protocol_feed_timed(&parser, 0u, 2106u)) return 17;
+
+    protocol_feed_timed(&parser, PROTOCOL_SYNC, UINT32_MAX - 49u);
+    protocol_expire(&parser, 49u);
+    if (parser.state != PROTOCOL_READ_LENGTH) return 18;
+    protocol_expire(&parser, 50u);
+    if (parser.state != PROTOCOL_WAIT_SYNC) return 19;
+    /* Every byte extends the deadline, even across counter wrap. */
+    protocol_feed_timed(&parser, PROTOCOL_SYNC, UINT32_MAX - 10u);
+    protocol_feed_timed(&parser, 0u, 20u);
+    protocol_feed_timed(&parser, 0u, 110u);
+    if (!protocol_feed_timed(&parser, 0u, 209u)) return 20;
+    protocol_expire(&parser, 10000u);
+    if (parser.state != PROTOCOL_WAIT_SYNC) return 21;
     return 0;
 }

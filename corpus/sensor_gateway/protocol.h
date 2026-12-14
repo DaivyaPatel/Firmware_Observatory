@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define PROTOCOL_TIMEOUT_MS 100u
+
 #define PROTOCOL_SYNC 0xaau
 #define PROTOCOL_MAX_PAYLOAD 64u
 
@@ -23,6 +25,7 @@ typedef struct {
 
 typedef struct {
     protocol_state state;
+    uint32_t last_byte_ms;
     uint8_t offset;
     uint8_t crc;
     protocol_frame frame;
@@ -36,5 +39,11 @@ void protocol_reset(protocol_parser *parser);
  * consumed before the next feed. Length includes payload bytes only.
  */
 bool protocol_feed(protocol_parser *parser, uint8_t byte);
+
+/* Call in stream order. Idle polling uses the same millisecond timebase.
+ * Poll at least once per counter wrap (about 49 days).
+ */
+void protocol_expire(protocol_parser *parser, uint32_t now_ms);
+bool protocol_feed_timed(protocol_parser *parser, uint8_t byte, uint32_t received_at_ms);
 
 #endif

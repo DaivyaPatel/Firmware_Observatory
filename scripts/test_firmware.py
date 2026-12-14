@@ -20,6 +20,7 @@ def main() -> None:
     build = firmware / "build"
     build.mkdir(exist_ok=True)
     cases = {
+        "frame_clock": [ROOT / "tests/firmware/test_frame_clock.c"],
         "protocol": [ROOT / "tests/firmware/test_protocol.c", firmware / "protocol.c"],
         "uart_rx": [ROOT / "tests/firmware/test_uart_rx.c", firmware / "protocol.c"],
     }
