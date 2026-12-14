@@ -10,8 +10,14 @@
  * Capacity is 255 bytes. Errors discard the affected byte, overflow drops
  * the newest byte. Counts wrap modulo 2^32.
  */
+typedef struct {
+    uint8_t value;
+    /* Bytes were lost immediately before this queued byte. */
+    bool discontinuity;
+} uart_rx_byte;
+
 void uart_rx_init(void);
-bool uart_rx_read(uint8_t *byte);
+bool uart_rx_read(uart_rx_byte *byte);
 uint32_t uart_rx_error_count(void);
 uint32_t uart_rx_drop_count(void);
 

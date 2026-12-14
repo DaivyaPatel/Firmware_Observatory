@@ -362,3 +362,57 @@ def test_derived_register_properties_take_precedence_over_device_defaults() -> N
     _, second, third = parse_svd_string(xml).peripherals[0].registers
     assert (second.size, second.access, second.reset_value) == (16, "read-only", 7)
     assert (third.size, third.access, third.reset_value) == (16, "read-only", None)
+
+
+@pytest.mark.parametrize(
+    "properties",
+    ["<width>0</width>", "<addressUnitBits>0</addressUnitBits>", "<size>0</size>"],
+)
+def test_rejects_explicit_zero_device_properties(properties: str) -> None:
+    xml = f"""<device><name>D</name>{properties}<peripherals><peripheral>
+    <name>P</name><baseAddress>0</baseAddress><registers><register><name>R</name>
+    <addressOffset>0</addressOffset></register></registers></peripheral></peripherals></device>"""
+    with pytest.raises(ValueError):
+        parse_svd_string(xml)
+
+
+def test_rejects_duplicate_names_instead_of_overwriting_definitions() -> None:
+    peripheral = """<peripheral><name>P</name><baseAddress>0</baseAddress>
+    <registers><register><name>R</name><addressOffset>0</addressOffset></register>
+    <register><name>R</name><addressOffset>4</addressOffset></register></registers></peripheral>"""
+    with pytest.raises(ValueError, match="Duplicate register"):
+        parse_svd_string(f"<device><name>D</name><peripherals>{peripheral}</peripherals></device>")
+    peripheral = "<peripheral><name>P</name><baseAddress>0</baseAddress></peripheral>"
+    with pytest.raises(ValueError, match="Duplicate peripheral"):
+        parse_svd_string(
+            f"<device><name>D</name><peripherals>{peripheral * 2}</peripherals></device>"
+        )
+
+
+def test_masked_peripheral_and_cluster_reset_override_device_default() -> None:
+    xml = """<device><name>D</name><resetValue>42</resetValue><peripherals>
+    <peripheral><name>P</name><baseAddress>0</baseAddress><resetValue>#xxxx</resetValue>
+    <registers><register><name>R</name><addressOffset>0</addressOffset></register>
+    </registers></peripheral><peripheral><name>Q</name><baseAddress>4096</baseAddress>
+    <registers><cluster><name>C</name><addressOffset>0</addressOffset>
+    <resetValue>#xxxx</resetValue><register><name>R</name><addressOffset>0</addressOffset>
+    </register></cluster></registers></peripheral></peripherals></device>"""
+    assert all(p.registers[0].reset_value is None for p in parse_svd_string(xml).peripherals)
+
+
+def test_derived_peripheral_defaults_apply_to_its_new_registers() -> None:
+    xml = """<device><name>D</name><size>32</size><resetValue>42</resetValue>
+    <peripherals><peripheral><name>A</name><baseAddress>0</baseAddress>
+    <size>16</size><access>read-only</access><resetValue>7</resetValue></peripheral>
+    <peripheral derivedFrom="A"><name>B</name><baseAddress>4096</baseAddress>
+    <registers><register><name>R</name><addressOffset>0</addressOffset></register>
+    </registers></peripheral><peripheral derivedFrom="B"><name>C</name>
+    <baseAddress>8192</baseAddress><resetValue>#xxxx</resetValue><registers>
+    <register><name>S</name><addressOffset>4</addressOffset></register></registers>
+    </peripheral></peripherals></device>"""
+    _, second, third = parse_svd_string(xml).peripherals
+    register = second.registers[0]
+    assert (register.size, register.access, register.reset_value) == (16, "read-only", 7)
+    register = next(r for r in third.registers if r.name == "S")
+    assert (register.size, register.access, register.reset_value) == (16, "read-only", None)
+    assert third.reset_value is None

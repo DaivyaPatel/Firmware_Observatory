@@ -91,12 +91,17 @@ trap on failure. The busy-loop LED delay has no calibrated time guarantee.
 USART2 receive interrupts use PA3/AF7 at 115200 baud, 8N1. The receive ring holds
 255 bytes with one ISR producer and one main-loop consumer. Full buffers drop
 the newest byte. Errored bytes are discarded after the SR/DR clear sequence.
-The driver exposes error and overflow event counts. The main loop drains the receive ring and toggles PD12 for each valid frame.
+The driver exposes error and overflow event counts. Each queued byte also carries
+a discontinuity flag when an error or overflow occurred immediately before it,
+so parser recovery follows the byte stream's order. The main loop drains the receive ring and toggles PD12 for each valid frame.
 Frames use `AA len cmd payload[len] crc8`, with 0 to 64 payload bytes.
 CRC-8/SMBUS uses polynomial `0x07`, initial value zero, no reflection and no
 final XOR, covering length, command and payload. Oversized lengths and invalid
 checksums reset parsing. A sync byte inside payload is ordinary data.
-Run `make -C corpus/sensor_gateway test` for native parser tests.
+Run `make -C corpus/sensor_gateway test` or `python scripts/test_firmware.py`
+for native parser and UART queue tests. Local CI runs these tests alongside the
+Python checks. A native C compiler is required (GCC or Clang with LLD on Windows).
+Linux tests enable AddressSanitizer and UndefinedBehaviorSanitizer.
 Renode boot and UART peripheral validation remain pending.
 
 ## Installation (Development)

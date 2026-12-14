@@ -18,6 +18,9 @@ echo "==> mypy core"
 echo "==> pytest"
 "$PY" -m pytest
 
+echo "==> native firmware regression tests"
+"$PY" scripts/test_firmware.py
+
 if command -v arm-none-eabi-gcc >/dev/null 2>&1; then
   if [ -f "corpus/sensor_gateway/Makefile" ]; then
     echo "==> firmware corpus build"

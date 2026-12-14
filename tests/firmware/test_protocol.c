@@ -40,6 +40,14 @@ int main(void)
             if (parser.frame.payload[i] != bytes[i + 2u]) return 6;
         }
     }
+    /* Exactly one checksum value may complete each candidate frame. */
+    for (unsigned int crc = 0; crc < 256u; ++crc) {
+        protocol_reset(&parser);
+        protocol_feed(&parser, PROTOCOL_SYNC);
+        protocol_feed(&parser, 0u);
+        protocol_feed(&parser, 0u);
+        if (protocol_feed(&parser, (uint8_t)crc) != (crc == 0u)) return 12;
+    }
     for (unsigned int length = 65u; length <= 255u; ++length) {
         protocol_reset(&parser);
         protocol_feed(&parser, PROTOCOL_SYNC);

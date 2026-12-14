@@ -4,7 +4,7 @@ static uint8_t crc_update(uint8_t crc, uint8_t byte)
 {
     crc ^= byte;
     for (unsigned int bit = 0; bit < 8u; ++bit) {
-        crc = (uint8_t)((crc & 0x80u) != 0u ? (crc << 1) ^ 0x07u : crc << 1);
+        crc = (uint8_t)((crc & 0x80u) != 0u ? ((unsigned int)crc << 1) ^ 0x07u : (unsigned int)crc << 1);
     }
     return crc;
 }

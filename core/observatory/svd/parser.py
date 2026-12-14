@@ -270,11 +270,12 @@ def _parse_cluster(
     name_prefix: str = "",
     base_offset: int = 0,
 ) -> list[SvdRegister]:
-    cluster_size = _optional_int(cluster_elem, "size") or default_size
+    explicit_size = _optional_int(cluster_elem, "size")
+    cluster_size = default_size if explicit_size is None else explicit_size
     raw_access = _optional_str(cluster_elem, "access")
     cluster_access = normalize_access_mode(raw_access) if raw_access is not None else default_access
     cluster_reset = _optional_reset_value(cluster_elem, "resetValue")
-    if cluster_reset is None:
+    if cluster_elem.find("resetValue") is None:
         cluster_reset = default_reset
 
     name_tmpl = _text(cluster_elem, "name")
@@ -328,11 +329,12 @@ def _parse_peripheral(
     device_access: AccessMode | None,
     device_reset: int | None,
 ) -> SvdPeripheral:
-    periph_size = _optional_int(periph_elem, "size") or device_width
+    explicit_size = _optional_int(periph_elem, "size")
+    periph_size = device_width if explicit_size is None else explicit_size
     raw_access = _optional_str(periph_elem, "access")
     periph_access = normalize_access_mode(raw_access) if raw_access is not None else device_access
     periph_reset = _optional_reset_value(periph_elem, "resetValue")
-    if periph_reset is None:
+    if periph_elem.find("resetValue") is None:
         periph_reset = device_reset
 
     registers: list[SvdRegister] = []
@@ -377,24 +379,45 @@ def parse_svd_string(xml_text: str) -> SvdDevice:
     if root.tag != "device":
         raise ValueError(f"Expected root tag <device>, got <{root.tag}>")
 
-    address_unit_bits = _optional_int(root, "addressUnitBits") or 8
-    width = _optional_int(root, "width") or 32
+    address_unit_bits = _optional_int(root, "addressUnitBits")
+    address_unit_bits = 8 if address_unit_bits is None else address_unit_bits
+    width = _optional_int(root, "width")
+    width = 32 if width is None else width
     register_size = _optional_int(root, "size")
     device_access = normalize_access_mode(_optional_str(root, "access"))
     device_reset = _optional_reset_value(root, "resetValue")
 
-    peripherals: list[SvdPeripheral] = []
-    periphs_container = root.find("peripherals")
-    if periphs_container is not None:
-        for periph_elem in periphs_container.findall("peripheral"):
-            peripherals.append(
-                _parse_peripheral(
-                    periph_elem,
-                    device_width=width if register_size is None else register_size,
-                    device_access=device_access,
-                    device_reset=device_reset,
-                )
-            )
+    elements = root.findall("peripherals/peripheral")
+    by_name = {_text(element, "name"): element for element in elements}
+    if len(by_name) != len(elements):
+        raise ValueError("Duplicate peripheral names in SVD")
+    parsed: dict[str, SvdPeripheral] = {}
+    visiting: set[str] = set()
+
+    def parse_peripheral(name: str) -> SvdPeripheral:
+        if name in parsed:
+            return parsed[name]
+        if name in visiting:
+            raise ValueError(f"Cyclic peripheral derivedFrom detected involving '{name}'")
+        if name not in by_name:
+            raise ValueError(f"Unknown peripheral derivedFrom target '{name}'")
+        visiting.add(name)
+        element = by_name[name]
+        parent_name = element.get("derivedFrom")
+        parent = parse_peripheral(parent_name) if parent_name else None
+        peripheral = _parse_peripheral(
+            element,
+            device_width=parent.size
+            if parent
+            else (width if register_size is None else register_size),
+            device_access=parent.access if parent else device_access,
+            device_reset=parent.reset_value if parent else device_reset,
+        )
+        visiting.remove(name)
+        parsed[name] = peripheral
+        return peripheral
+
+    peripherals = [parse_peripheral(_text(element, "name")) for element in elements]
 
     device = SvdDevice(
         name=_text(root, "name"),
@@ -442,8 +465,10 @@ def _resolve_peripheral(
         base_address=periph.base_address,
         group_name=periph.group_name if periph.group_name is not None else parent.group_name,
         access=periph.access if periph.access is not None else parent.access,
-        reset_value=(periph.reset_value if periph.reset_value is not None else parent.reset_value),
-        size=periph.size or parent.size,
+        reset_value=(
+            periph.reset_value if "reset_value" in periph.model_fields_set else parent.reset_value
+        ),
+        size=periph.size if "size" in periph.model_fields_set else parent.size,
         registers=list(merged_regs.values()),
         derived_from=periph.derived_from,
     )
@@ -510,6 +535,12 @@ def _resolve_register(
 def resolve_derived_from(device: SvdDevice) -> SvdDevice:
     """Resolve derivedFrom inheritance on peripherals and registers without mutating inputs."""
     by_name = {p.name: p for p in device.peripherals}
+    if len(by_name) != len(device.peripherals):
+        raise ValueError("Duplicate peripheral names in SVD")
+    for peripheral in device.peripherals:
+        names = [register.name for register in peripheral.registers]
+        if len(names) != len(set(names)):
+            raise ValueError(f"Duplicate register names in peripheral '{peripheral.name}'")
     resolved_periphs: dict[str, SvdPeripheral] = {}
     visiting_periphs: set[str] = set()
 

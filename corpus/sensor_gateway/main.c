@@ -65,19 +65,16 @@ int main(void)
     protocol_reset(&parser);
     led_init();
     uart_rx_init();
-    uint32_t errors = 0u;
-    uint32_t dropped = 0u;
     bool led_on = false;
     for (;;) {
-        uint32_t current_errors = uart_rx_error_count();
-        uint32_t current_dropped = uart_rx_drop_count();
-        if (current_errors != errors || current_dropped != dropped) {
-            protocol_reset(&parser);
-            errors = current_errors;
-            dropped = current_dropped;
+        uart_rx_byte byte;
+        if (!uart_rx_read(&byte)) {
+            continue;
         }
-        uint8_t byte;
-        if (uart_rx_read(&byte) && protocol_feed(&parser, byte)) {
+        if (byte.discontinuity) {
+            protocol_reset(&parser);
+        }
+        if (protocol_feed(&parser, byte.value)) {
             led_on = !led_on;
             GPIOD_BSRR = led_on ? LED_MASK : LED_MASK << 16;
         }

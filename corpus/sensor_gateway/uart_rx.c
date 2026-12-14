@@ -3,7 +3,9 @@
 #include <stdatomic.h>
 #include <stddef.h>
 
+#ifndef MMIO32
 #define MMIO32(address) (*(volatile uint32_t *)(uintptr_t)(address))
+#endif
 #define RCC_AHB1ENR MMIO32(0x40023830u)
 #define RCC_APB1ENR MMIO32(0x40023840u)
 #define GPIOA_MODER MMIO32(0x40020000u)
@@ -25,7 +27,9 @@
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "RX requires lock-free integer atomics");
 _Static_assert(sizeof(unsigned int) == 4, "RX indices require 32-bit integers");
 
-static uint8_t buffer[RING_MASK + 1u];
+static uart_rx_byte buffer[RING_MASK + 1u];
+/* ISR-owned flag published with the next successfully queued byte. */
+static bool gap_pending;
 static atomic_uint head;
 static atomic_uint tail;
 /* Only the ISR writes these counters. */
@@ -64,6 +68,7 @@ void USART2_IRQHandler(void)
     /* STM32F4 clears RXNE and error flags by reading SR then DR. */
     uint8_t byte = (uint8_t)USART2_DR;
     if ((status & RX_ERRORS) != 0u) {
+        gap_pending = true;
         atomic_store_explicit(&errors,
             atomic_load_explicit(&errors, memory_order_relaxed) + 1u,
             memory_order_relaxed);
@@ -75,16 +80,19 @@ void USART2_IRQHandler(void)
     unsigned int write_index = atomic_load_explicit(&head, memory_order_relaxed);
     unsigned int next = (write_index + 1u) & RING_MASK;
     if (next == atomic_load_explicit(&tail, memory_order_acquire)) {
+        gap_pending = true;
         atomic_store_explicit(&dropped,
             atomic_load_explicit(&dropped, memory_order_relaxed) + 1u,
             memory_order_relaxed);
         return;
     }
-    buffer[write_index] = byte;
+    buffer[write_index].value = byte;
+    buffer[write_index].discontinuity = gap_pending;
+    gap_pending = false;
     atomic_store_explicit(&head, next, memory_order_release);
 }
 
-bool uart_rx_read(uint8_t *byte)
+bool uart_rx_read(uart_rx_byte *byte)
 {
     if (byte == NULL) {
         return false;

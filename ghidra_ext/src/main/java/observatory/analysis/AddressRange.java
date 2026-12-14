@@ -21,8 +21,7 @@ public record AddressRange(long start, long end) {
     }
 
     public boolean contains(long address) {
-        long unsigned = address & 0xFFFF_FFFFL;
-        return unsigned >= start && unsigned <= end;
+        return address >= start && address <= end;
     }
 
     public long size() {

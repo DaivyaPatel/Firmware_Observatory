@@ -20,6 +20,10 @@ Write-Host "==> pytest"
 & $py -m pytest
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+Write-Host "==> native firmware regression tests"
+& $py scripts/test_firmware.py
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 if (Get-Command arm-none-eabi-gcc -ErrorAction SilentlyContinue) {
     if (Test-Path "corpus\sensor_gateway\Makefile") {
         Write-Host "==> firmware corpus build"

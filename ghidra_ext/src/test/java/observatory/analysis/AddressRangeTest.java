@@ -21,6 +21,15 @@ class AddressRangeTest {
     }
 
     @Test
+    void rejectsAddressesOutsideUnsigned32BitSpace() {
+        AddressRange full = AddressRange.ofSize(0, 0x1_0000_0000L);
+        assertFalse(full.contains(-1L));
+        assertFalse(full.contains(0x1_0000_0000L));
+        assertFalse(full.contains(Long.MAX_VALUE));
+        assertTrue(full.contains(0xFFFF_FFFFL));
+    }
+
+    @Test
     void rejectsInvalidBoundsOrNonPositiveSize() {
         assertThrows(IllegalArgumentException.class, () -> new AddressRange(0x2000L, 0x1000L));
         assertThrows(IllegalArgumentException.class, () -> AddressRange.ofSize(0x0800_0000L, 0L));
