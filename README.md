@@ -69,6 +69,13 @@ and 128 KiB main SRAM, with a 4 KiB stack reservation. Startup uses
 `_sidata`, `_sdata`, `_edata`, `_sbss`, `_ebss` and `_estack`.
 Place `--defsym=_stack_size=<bytes>` before `-T` to change the stack reservation.
 Link assertions reject a missing vector table and static RAM overlapping the stack.
+The [startup assembly](corpus/sensor_gateway/startup.s) installs the vector table
+in VTOR, copies initialized data, clears BSS, and calls application-provided
+`SystemInit` and `main`. Initialization runs before `SystemInit`, which may use
+static RAM. Returning from `main` enters the default trap. Exception and IRQ
+handlers are weak Thumb aliases that application handlers can override.
+The vector order follows the [ST device definition](https://github.com/STMicroelectronics/cmsis-device-f4/blob/master/Source/Templates/gcc/startup_stm32f407xx.s).
+
 
 ## Installation (Development)
 
