@@ -1,0 +1,5 @@
+# Preserve upstream bytes and checksums across Windows and POSIX checkouts.
+profiles/svd/STM32F407.svd -text -whitespace
+profiles/svd/License.html -text -whitespace
+emulation/platforms/upstream/stm32f4.repl -text
+emulation/platforms/upstream/LICENSE -text

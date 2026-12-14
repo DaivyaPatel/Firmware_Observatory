@@ -1,0 +1,25 @@
+// STM32F407VG with main-flash boot and Discovery user LED/button.
+using "./upstream/stm32f4.repl"
+
+flash: @ {
+    sysbus 0x08000000;
+    sysbus 0x00000000
+}
+    size: 0x100000
+
+sram:
+    size: 0x20000
+
+ccm: Memory.MappedMemory @ sysbus 0x10000000
+    size: 0x10000
+
+backupSram: Memory.MappedMemory @ sysbus 0x40024000
+    size: 0x1000
+
+UserButton: Miscellaneous.Button @ gpioPortA
+    -> gpioPortA@0
+
+UserLED: Miscellaneous.LED @ gpioPortD
+
+gpioPortD:
+    12 -> UserLED@0

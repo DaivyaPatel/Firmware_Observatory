@@ -20,9 +20,13 @@ Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside mi
 ## Primary Target
 
 The sensor gateway targets the STM32F407VG on the STM32F4 Discovery board.
-Development starts in Renode using its [Discovery board definition](https://github.com/renode/renode/blob/master/platforms/boards/stm32f4_discovery.repl).
-The underlying STM32F4 model provides USART interrupts, TIM2/TIM3 and the independent watchdog.
-Use the MCU's 1 MiB flash limit for firmware builds. The generic emulator model maps 2 MiB.
+The [target profile](profiles/stm32f407vg.yaml) links a vendored CMSIS-SVD and a
+[Renode platform](emulation/platforms/stm32f407vg.repl) with 1 MiB flash, 128 KiB
+SRAM, 64 KiB CCM data RAM and 4 KiB backup SRAM. Paths in the profile are relative
+to the YAML file. The boot alias assumes main-flash boot.
+The platform inherits USART, timer and watchdog models from Renode's STM32F4
+definition and overrides the generic memory sizes. Peripheral behavior and clock
+timing require runtime validation.
 Physical validation requires access to a Discovery board and uses a Raspberry Pi 4B as the controller.
 
 ---

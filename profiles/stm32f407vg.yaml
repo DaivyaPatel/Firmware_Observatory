@@ -1,0 +1,65 @@
+# Paths are relative to this YAML file.
+# Memory map: ST DS8626, section 5. Boot alias assumes main-flash boot.
+schema_version: "1.0"
+name: stm32f407vg
+family: STM32F4
+architecture: arm-cortex-m
+core: cortex-m4
+endianness: little
+thumb_only: true
+# 16 core vectors + 82 external interrupts require 512-byte alignment.
+vector_alignment: 512
+svd_path: svd/STM32F407.svd
+renode_repl_path: ../emulation/platforms/stm32f407vg.repl
+memory_regions:
+  - name: flash_boot_alias
+    base: 0x00000000
+    size: 0x00100000
+    permissions: rx
+    kind: flash
+  - name: flash
+    base: 0x08000000
+    size: 0x00100000
+    permissions: rx
+    kind: flash
+  - name: ccm
+    base: 0x10000000
+    size: 0x00010000
+    permissions: rw
+    kind: ram
+  - name: sram1
+    base: 0x20000000
+    size: 0x0001C000
+    permissions: rwx
+    kind: ram
+  - name: sram2
+    base: 0x2001C000
+    size: 0x00004000
+    permissions: rwx
+    kind: ram
+  # Peripheral window split around backup SRAM to avoid overlapping regions.
+  - name: apb_ahb1
+    base: 0x40000000
+    size: 0x00024000
+    permissions: rw
+    kind: mmio
+  - name: backup_sram
+    base: 0x40024000
+    size: 0x00001000
+    permissions: rw
+    kind: ram
+  - name: ahb1_ahb2
+    base: 0x40025000
+    size: 0x1FFDB000
+    permissions: rw
+    kind: mmio
+  - name: fsmc_control
+    base: 0xA0000000
+    size: 0x00001000
+    permissions: rw
+    kind: mmio
+  - name: cortex_m_system
+    base: 0xE0000000
+    size: 0x00100000
+    permissions: rw
+    kind: system
