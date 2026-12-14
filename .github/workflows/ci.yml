@@ -43,13 +43,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test native firmware code
+        run: make -C corpus/sensor_gateway test
+
       - name: Install ARM GCC toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
-
-      - name: Test firmware protocol parser
-        run: make -C corpus/sensor_gateway test
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi
 
       - name: Verify ARM GCC and build firmware corpus if present
         run: |
