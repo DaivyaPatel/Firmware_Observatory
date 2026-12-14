@@ -80,7 +80,7 @@ def doctor(
             status = "[green]OK[/green]" if tool.available else "[yellow]MISSING[/yellow]"
             version = tool.version or "-"
             location = tool.path or tool.details or "-"
-            if tool.available and tool.details:
+            if tool.path and tool.details:
                 location = f"{location} ({tool.details})"
             table.add_row(tool.name, status, version, location)
 

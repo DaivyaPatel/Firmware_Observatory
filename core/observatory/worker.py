@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import math
 import os
 import signal
 import subprocess
@@ -125,12 +127,10 @@ def _kill_process_tree(proc: subprocess.Popen[str], job_handle: int | None = Non
                 check=False,
             )
     else:
-        if proc.poll() is None:
-            try:
-                pgid = os.getpgid(proc.pid)
-                os.killpg(pgid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        # start_new_session makes the leader PID the group ID. Children
+        # can keep the output pipes open after the leader has exited.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
 
     if proc.poll() is None:
         proc.kill()
@@ -140,7 +140,7 @@ class WorkerRunner:
     """Executes external tools (Ghidra, Renode, OpenOCD) with strict timeout guards."""
 
     def __init__(self, default_timeout_s: float = 300.0) -> None:
-        if default_timeout_s <= 0:
+        if not math.isfinite(default_timeout_s) or default_timeout_s <= 0:
             raise ValueError(f"default_timeout_s must be positive, got {default_timeout_s}")
         self.default_timeout_s = default_timeout_s
 
@@ -158,7 +158,7 @@ class WorkerRunner:
             raise ValueError("command must not be empty")
 
         effective_timeout = self.default_timeout_s if timeout_s is None else timeout_s
-        if effective_timeout <= 0:
+        if not math.isfinite(effective_timeout) or effective_timeout <= 0:
             raise ValueError(f"timeout_s must be positive, got {effective_timeout}")
 
         merged_env = os.environ.copy()

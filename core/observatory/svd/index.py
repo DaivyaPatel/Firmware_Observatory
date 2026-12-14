@@ -158,6 +158,9 @@ class SvdIndex:
         for hit in hits:
             if hit.byte_offset == 0 and hit.fully_contained:
                 return hit
+        for hit in hits:
+            if hit.fully_contained:
+                return hit
         return hits[0]
 
     def decode_mask(
@@ -170,10 +173,12 @@ class SvdIndex:
         if mask < 0:
             raise ValueError(f"mask must be non-negative, got {mask}")
         hit = self.lookup_exact(address, access_width_bits=access_width_bits)
-        if hit is None:
+        if hit is None or not hit.fully_contained:
             return None
 
-        aligned_mask = mask << (max(0, hit.byte_offset) * 8)
+        if mask.bit_length() > access_width_bits:
+            raise ValueError("mask exceeds access width")
+        aligned_mask = mask << (hit.byte_offset * 8)
         matched_fields: list[DecodedBitfieldHit] = []
         covered_bits = 0
 
@@ -210,10 +215,12 @@ class SvdIndex:
         if value < 0:
             raise ValueError(f"value must be non-negative, got {value}")
         hit = self.lookup_exact(address, access_width_bits=access_width_bits)
-        if hit is None:
+        if hit is None or not hit.fully_contained:
             return None
 
-        aligned_val = value << (max(0, hit.byte_offset) * 8)
+        if value.bit_length() > access_width_bits:
+            raise ValueError("value exceeds access width")
+        aligned_val = value << (hit.byte_offset * 8)
         matched_fields: list[DecodedBitfieldHit] = []
         covered_bits = 0
 

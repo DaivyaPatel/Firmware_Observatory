@@ -152,3 +152,18 @@ def test_environment_manifest_deterministic_hash_and_write() -> None:
     parsed = json.loads(written[str(out_path)])
     assert parsed["environment_sha256"] == written_manifest.environment_sha256
     assert parsed["observatory_version"] == __version__
+
+
+def test_doctor_records_failed_and_unlaunchable_version_probes() -> None:
+    failure = WorkerResult(command=["java"], exit_code=1, stderr="broken runtime", duration_s=0)
+    with (
+        patch("observatory.doctor.shutil.which", side_effect=lambda binary: binary),
+        patch(
+            "observatory.worker.WorkerRunner.run", side_effect=[failure] + [OSError("denied")] * 4
+        ),
+    ):
+        report = run_doctor()
+    java = next(tool for tool in report.tools if tool.name == "java")
+    assert not java.available and java.version is None
+    assert java.details and "broken runtime" in java.details
+    assert report.tools[-1].details == "denied"

@@ -134,3 +134,23 @@ def test_worker_runner_rejects_invalid_inputs() -> None:
         runner.run([])
     with pytest.raises(ValueError):
         runner.run([sys.executable, "-c", "pass"], timeout_s=-1.0)
+
+
+@pytest.mark.parametrize("timeout", [float("nan"), float("inf")])
+def test_worker_rejects_nonfinite_timeout(timeout: float) -> None:
+    with pytest.raises(ValueError):
+        WorkerRunner(timeout)
+    with pytest.raises(ValueError):
+        WorkerRunner().run([sys.executable], timeout_s=timeout)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process group semantics")
+def test_timeout_drains_pipes_after_group_leader_exits() -> None:
+    script = (
+        "import subprocess, sys; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)']); "
+        "print('leader exiting', flush=True)"
+    )
+    result = WorkerRunner().run([sys.executable, "-c", script], timeout_s=1)
+    assert result.timed_out
+    assert "leader exiting" in result.stdout

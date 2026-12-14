@@ -336,3 +336,29 @@ def test_handles_stm32_clusters_dim_expansions_and_missing_reset_values() -> Non
     assert regs["CH0_VAL"].address_offset == 0x54
     assert regs["CH1_CFG"].address_offset == 0x60
     assert regs["CH1_VAL"].address_offset == 0x64
+
+
+def test_device_register_size_and_array_stride() -> None:
+    xml = """<device><name>D</name><width>32</width><size>12</size><peripherals>
+    <peripheral><name>P</name><baseAddress>0</baseAddress><registers><register>
+    <dim>2</dim><name>R%s</name><addressOffset>0</addressOffset>
+    </register></registers></peripheral></peripherals></device>"""
+    device = parse_svd_string(xml)
+    assert device.width == 32
+    assert [(r.size, r.address_offset) for r in device.peripherals[0].registers] == [
+        (12, 0),
+        (12, 2),
+    ]
+
+
+def test_derived_register_properties_take_precedence_over_device_defaults() -> None:
+    xml = """<device><name>D</name><size>32</size><access>read-write</access>
+    <resetValue>42</resetValue><peripherals><peripheral><name>P</name><baseAddress>0</baseAddress>
+    <registers><register><name>A</name><addressOffset>0</addressOffset><size>16</size>
+    <access>read-only</access><resetValue>7</resetValue></register>
+    <register derivedFrom="A"><name>B</name><addressOffset>4</addressOffset></register>
+    <register derivedFrom="B"><name>C</name><addressOffset>8</addressOffset>
+    <resetValue>#xxxx</resetValue></register></registers></peripheral></peripherals></device>"""
+    _, second, third = parse_svd_string(xml).peripherals[0].registers
+    assert (second.size, second.access, second.reset_value) == (16, "read-only", 7)
+    assert (third.size, third.access, third.reset_value) == (16, "read-only", None)

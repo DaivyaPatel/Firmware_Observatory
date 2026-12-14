@@ -207,3 +207,12 @@ def test_builtin_cortex_m_scs_definitions_and_vendor_override() -> None:
     assert len(hits) == 1
     assert hits[0].peripheral.name == "CUSTOM_SCB"
     assert hits[0].svd_register.name == "CUSTOM_VTOR"
+
+
+def test_decode_requires_a_single_register_and_width_bounded_operand() -> None:
+    index = SvdIndex(parse_svd_string(SAMPLE_SVD), include_scs=False)
+    for decode in (index.decode_mask, index.decode_value):
+        assert decode(0x4001_0FFF, 1, 16) is None
+        assert decode(0x4001_1003, 1, 16) is None
+        with pytest.raises(ValueError, match="access width"):
+            decode(0x4001_1000, 0x100, 8)

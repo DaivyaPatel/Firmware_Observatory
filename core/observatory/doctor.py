@@ -84,7 +84,10 @@ def _check_cli_tool(
             details=f"'{binary}' not found on PATH",
         )
 
-    result = runner.run([resolved, *version_args], timeout_s=10.0)
+    try:
+        result = runner.run([resolved, *version_args], timeout_s=10.0)
+    except OSError as exc:
+        return ToolCheck(name=name, available=False, path=resolved, details=str(exc))
     combined = f"{result.stdout}\n{result.stderr}".strip()
     if result.timed_out:
         return ToolCheck(
@@ -93,6 +96,13 @@ def _check_cli_tool(
             path=resolved,
             details="version check timed out",
         )
+
+    if result.exit_code != 0:
+        details = f"version check exited with code {result.exit_code}"
+        message = _first_nonempty_line(combined)
+        if message:
+            details = f"{details}: {message}"
+        return ToolCheck(name=name, available=False, path=resolved, details=details)
 
     version_str: str | None = None
     if version_pattern is not None:
@@ -104,7 +114,7 @@ def _check_cli_tool(
 
     return ToolCheck(
         name=name,
-        available=result.exit_code == 0 or version_str is not None,
+        available=True,
         version=version_str,
         path=resolved,
     )

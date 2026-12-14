@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import TypedDict
 
 from observatory.svd.models import (
     AccessMode,
@@ -198,6 +199,11 @@ def _parse_field(
     ]
 
 
+class _RegisterOverrides(TypedDict, total=False):
+    size: int
+    reset_value: int | None
+
+
 def _parse_register(
     reg_elem: ET.Element,
     default_size: int,
@@ -206,11 +212,15 @@ def _parse_register(
     name_prefix: str = "",
     base_offset: int = 0,
 ) -> list[SvdRegister]:
-    reg_size = _optional_int(reg_elem, "size") or default_size
+    derived_from = reg_elem.get("derivedFrom")
+    explicit_size = _optional_int(reg_elem, "size")
+    reg_size = default_size if explicit_size is None else explicit_size
     raw_access = _optional_str(reg_elem, "access")
-    reg_access = normalize_access_mode(raw_access) if raw_access is not None else default_access
-    reg_reset = _optional_reset_value(reg_elem, "resetValue")
-    if reg_reset is None:
+    reg_access = normalize_access_mode(raw_access)
+    if raw_access is None and not derived_from:
+        reg_access = default_access
+    reg_reset = _optional_reset_value(reg_elem)
+    if reg_elem.find("resetValue") is None and not derived_from:
         reg_reset = default_reset
 
     fields: list[SvdField] = []
@@ -222,42 +232,31 @@ def _parse_register(
     name_tmpl = _text(reg_elem, "name")
     rel_offset = _parse_int(_text(reg_elem, "addressOffset", "0"))
     desc = _text(reg_elem, "description")
-    derived_from = reg_elem.attrib.get("derivedFrom")
-
     dim = _optional_int(reg_elem, "dim")
-    if dim is None:
-        full_name = f"{name_prefix}_{name_tmpl}" if name_prefix else name_tmpl
-        return [
-            SvdRegister(
-                name=full_name,
-                description=desc,
-                address_offset=base_offset + rel_offset,
-                size=reg_size,
-                access=reg_access,
-                reset_value=reg_reset,
-                fields=fields,
-                derived_from=derived_from,
-            )
-        ]
-
     dim_inc = _optional_int(reg_elem, "dimIncrement")
     if dim_inc is None:
-        dim_inc = reg_size // 8
-    indices = _expand_dim_indices(dim, _optional_str(reg_elem, "dimIndex"))
+        dim_inc = (reg_size + 7) // 8
+    names = [name_tmpl]
+    if dim is not None:
+        indices = _expand_dim_indices(dim, _optional_str(reg_elem, "dimIndex"))
+        names = [_format_dim_name(name_tmpl, idx) for idx in indices]
+
     expanded: list[SvdRegister] = []
-    for i, idx in enumerate(indices):
-        expanded_name = _format_dim_name(name_tmpl, idx)
-        full_name = f"{name_prefix}_{expanded_name}" if name_prefix else expanded_name
+    for i, name in enumerate(names):
+        overrides: _RegisterOverrides = {}
+        if explicit_size is not None or not derived_from:
+            overrides["size"] = reg_size
+        if reg_elem.find("resetValue") is not None or not derived_from:
+            overrides["reset_value"] = reg_reset
         expanded.append(
             SvdRegister(
-                name=full_name,
+                name=f"{name_prefix}_{name}" if name_prefix else name,
                 description=desc,
-                address_offset=base_offset + rel_offset + (i * dim_inc),
-                size=reg_size,
+                address_offset=base_offset + rel_offset + i * dim_inc,
                 access=reg_access,
-                reset_value=reg_reset,
                 fields=[f.model_copy(deep=True) for f in fields],
                 derived_from=derived_from,
+                **overrides,
             )
         )
     return expanded
@@ -380,6 +379,7 @@ def parse_svd_string(xml_text: str) -> SvdDevice:
 
     address_unit_bits = _optional_int(root, "addressUnitBits") or 8
     width = _optional_int(root, "width") or 32
+    register_size = _optional_int(root, "size")
     device_access = normalize_access_mode(_optional_str(root, "access"))
     device_reset = _optional_reset_value(root, "resetValue")
 
@@ -390,7 +390,7 @@ def parse_svd_string(xml_text: str) -> SvdDevice:
             peripherals.append(
                 _parse_peripheral(
                     periph_elem,
-                    device_width=width,
+                    device_width=width if register_size is None else register_size,
                     device_access=device_access,
                     device_reset=device_reset,
                 )
@@ -454,7 +454,6 @@ def _resolve_peripheral(
 def _resolve_register(
     periph_name: str,
     reg_name: str,
-    periphs_by_name: dict[str, SvdPeripheral],
     reg_maps: dict[str, dict[str, SvdRegister]],
     resolved_regs: dict[tuple[str, str], SvdRegister],
     visiting: set[tuple[str, str]],
@@ -486,7 +485,6 @@ def _resolve_register(
     parent = _resolve_register(
         target_periph,
         target_reg,
-        periphs_by_name,
         reg_maps,
         resolved_regs,
         visiting,
@@ -497,9 +495,11 @@ def _resolve_register(
         name=reg.name,
         description=reg.description or parent.description,
         address_offset=reg.address_offset,
-        size=reg.size or parent.size,
+        size=reg.size if "size" in reg.model_fields_set else parent.size,
         access=reg.access if reg.access is not None else parent.access,
-        reset_value=reg.reset_value if reg.reset_value is not None else parent.reset_value,
+        reset_value=reg.reset_value
+        if "reset_value" in reg.model_fields_set
+        else parent.reset_value,
         fields=[f.model_copy(deep=True) for f in (reg.fields or parent.fields)],
         derived_from=reg.derived_from,
     )
@@ -518,7 +518,6 @@ def resolve_derived_from(device: SvdDevice) -> SvdDevice:
         for p in device.peripherals
     ]
 
-    periphs_by_name = {p.name: p for p in ordered_periphs}
     reg_maps = {p.name: {r.name: r for r in p.registers} for p in ordered_periphs}
     resolved_regs: dict[tuple[str, str], SvdRegister] = {}
     visiting_regs: set[tuple[str, str]] = set()
@@ -529,7 +528,6 @@ def resolve_derived_from(device: SvdDevice) -> SvdDevice:
             _resolve_register(
                 periph.name,
                 reg.name,
-                periphs_by_name,
                 reg_maps,
                 resolved_regs,
                 visiting_regs,
