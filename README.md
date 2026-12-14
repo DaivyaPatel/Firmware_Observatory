@@ -27,6 +27,11 @@ to the YAML file. The boot alias assumes main-flash boot.
 The platform inherits USART, timer and watchdog models from Renode's STM32F4
 definition and overrides the generic memory sizes. Peripheral behavior and clock
 timing require runtime validation.
+The integration checks resolve the platform includes and overlay registrations,
+compare every modeled peripheral base with the SVD and profile MMIO ranges, and
+check explicit expected addresses for memory windows, option bytes, bit-band
+aliases and the Cortex-M system controller. Unknown bus registration syntax
+fails validation. This checks address alignment against the vendored SVD.
 Physical validation requires access to a Discovery board and uses a Raspberry Pi 4B as the controller.
 
 ---
