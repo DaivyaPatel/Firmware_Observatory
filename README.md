@@ -77,6 +77,19 @@ handlers are weak Thumb aliases that application handlers can override.
 The vector order follows the [ST device definition](https://github.com/STMicroelectronics/cmsis-device-f4/blob/master/Source/Templates/gcc/startup_stm32f407xx.s).
 
 
+Build the blink firmware with GNU Make and the ARM GNU toolchain.
+
+```bash
+make -C corpus/sensor_gateway
+```
+
+Outputs are `build/gateway.elf`, `build/gateway.bin` and `build/gateway.map`
+inside the firmware directory. The firmware selects the 16 MHz HSI clock,
+uses divide-by-one bus prescalers, and toggles the Discovery green LED on PD12
+using atomic BSRR writes. Clock startup waits are bounded and enter the default
+trap on failure. The busy-loop LED delay has no calibrated time guarantee.
+The LLVM build is 712 bytes. Renode boot validation remains pending.
+
 ## Installation (Development)
 
 Requires **Python 3.11+**.
