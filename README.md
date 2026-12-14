@@ -88,7 +88,12 @@ inside the firmware directory. The firmware selects the 16 MHz HSI clock,
 uses divide-by-one bus prescalers, and toggles the Discovery green LED on PD12
 using atomic BSRR writes. Clock startup waits are bounded and enter the default
 trap on failure. The busy-loop LED delay has no calibrated time guarantee.
-The LLVM build is 712 bytes. Renode boot validation remains pending.
+USART2 receive interrupts use PA3/AF7 at 115200 baud, 8N1. The receive ring holds
+255 bytes with one ISR producer and one main-loop consumer. Full buffers drop
+the newest byte. Errored bytes are discarded after the SR/DR clear sequence.
+The driver exposes error and overflow event counts. The current blink loop
+leaves received bytes queued for the upcoming protocol parser.
+Renode boot and UART peripheral validation remain pending.
 
 ## Installation (Development)
 

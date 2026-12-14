@@ -1,6 +1,8 @@
 /* STM32F407VG reset-clock bring-up and Discovery LD4 (PD12). */
 #include <stdint.h>
 
+#include "uart_rx.h"
+
 #define MMIO32(address) (*(volatile uint32_t *)(uintptr_t)(address))
 #define RCC_CR MMIO32(0x40023800u)
 #define RCC_CFGR MMIO32(0x40023808u)
@@ -67,6 +69,7 @@ static void led_delay(void)
 int main(void)
 {
     led_init();
+    uart_rx_init();
     for (;;) {
         GPIOD_BSRR = LED_MASK;
         led_delay();
