@@ -26,6 +26,7 @@ bool protocol_feed(protocol_parser *parser, uint8_t byte)
         }
         break;
     case PROTOCOL_READ_LENGTH:
+#ifndef GATEWAY_VARIANT_V11
         if (byte > PROTOCOL_MAX_PAYLOAD) {
             protocol_reset(parser);
             /* Repeated sync bytes can begin a new header. */
@@ -34,6 +35,7 @@ bool protocol_feed(protocol_parser *parser, uint8_t byte)
             }
             break;
         }
+#endif
         parser->frame.length = byte;
         parser->offset = 0u;
         parser->crc = crc_update(0u, byte);

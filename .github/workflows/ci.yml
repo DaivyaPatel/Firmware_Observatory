@@ -55,7 +55,8 @@ jobs:
         run: |
           arm-none-eabi-gcc --version
           if [ -f corpus/sensor_gateway/Makefile ]; then
-            make -C corpus/sensor_gateway
+            make -C corpus/sensor_gateway VERSION=v1.0
+            make -C corpus/sensor_gateway VERSION=v1.1
           else
             echo "No firmware Makefile yet; skipping corpus build."
           fi

@@ -80,11 +80,15 @@ The vector order follows the [ST device definition](https://github.com/STMicroel
 Build the gateway firmware with GNU Make and the ARM GNU toolchain.
 
 ```bash
-make -C corpus/sensor_gateway
+make -C corpus/sensor_gateway VERSION=v1.0
+make -C corpus/sensor_gateway VERSION=v1.1
 ```
 
-Outputs are `build/gateway.elf`, `build/gateway.bin` and `build/gateway.map`
-inside the firmware directory. The firmware selects the 16 MHz HSI clock,
+Outputs are  `build/<version>/gateway.elf`, `build/<version>/gateway.bin` and `build/<version>/gateway.map`
+inside the firmware directory. The default is v1.0. Version v1.1 intentionally
+omits the payload maximum-length guard for regression evaluation. The native
+Linux test requires a bounds sanitizer failure for its oversized-frame case,
+while the baseline rejects the same input. Renode reproduction remains pending. The firmware selects the 16 MHz HSI clock,
 uses divide-by-one bus prescalers, and toggles the Discovery green LED on PD12
 using atomic BSRR writes. Clock startup waits are bounded and enter the default
 trap on failure. The busy-loop LED delay has no calibrated time guarantee.
