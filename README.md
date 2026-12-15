@@ -85,10 +85,12 @@ make -C corpus/sensor_gateway VERSION=v1.1
 ```
 
 Outputs are  `build/<version>/gateway.elf`, `build/<version>/gateway.bin` and `build/<version>/gateway.map`
-inside the firmware directory. The default is v1.0. Version v1.1 intentionally
-omits the payload maximum-length guard for regression evaluation. The native
-Linux test requires a bounds sanitizer failure for its oversized-frame case,
-while the baseline rejects the same input. Renode reproduction remains pending. The firmware selects the 16 MHz HSI clock,
+inside the firmware directory. The default is v1.0. Version v1.1 simulates a missing payload guard by recording a boundary
+violation and rejected offset when an oversized length arrives. Both versions
+reject oversized lengths before copying payload. Native tests verify all
+oversized byte lengths, payload preservation and subsequent valid frames.
+The simulation supports defensive regression checks. Actual RAM-corruption
+and Renode reproduction criteria remain pending. The firmware selects the 16 MHz HSI clock,
 uses divide-by-one bus prescalers, and toggles the Discovery green LED on PD12
 using atomic BSRR writes. Clock startup waits are bounded and enter the default
 trap on failure. The busy-loop LED delay has no calibrated time guarantee.

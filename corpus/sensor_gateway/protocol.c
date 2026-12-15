@@ -12,6 +12,10 @@ static uint8_t crc_update(uint8_t crc, uint8_t byte)
 void protocol_reset(protocol_parser *parser)
 {
     parser->state = PROTOCOL_WAIT_SYNC;
+#ifdef GATEWAY_VARIANT_V11
+    parser->boundary_violation = false;
+    parser->rejected_offset = 0u;
+#endif
     parser->last_byte_ms = 0u;
     parser->offset = 0u;
     parser->crc = 0u;
@@ -22,20 +26,24 @@ bool protocol_feed(protocol_parser *parser, uint8_t byte)
     switch (parser->state) {
     case PROTOCOL_WAIT_SYNC:
         if (byte == PROTOCOL_SYNC) {
+            protocol_reset(parser);
             parser->state = PROTOCOL_READ_LENGTH;
         }
         break;
     case PROTOCOL_READ_LENGTH:
-#ifndef GATEWAY_VARIANT_V11
         if (byte > PROTOCOL_MAX_PAYLOAD) {
             protocol_reset(parser);
+#ifdef GATEWAY_VARIANT_V11
+            /* Record the first write that a missing guard would permit. */
+            parser->boundary_violation = true;
+            parser->rejected_offset = PROTOCOL_MAX_PAYLOAD;
+#endif
             /* Repeated sync bytes can begin a new header. */
             if (byte == PROTOCOL_SYNC) {
                 parser->state = PROTOCOL_READ_LENGTH;
             }
             break;
         }
-#endif
         parser->frame.length = byte;
         parser->offset = 0u;
         parser->crc = crc_update(0u, byte);

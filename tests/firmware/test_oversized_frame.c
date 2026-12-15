@@ -2,13 +2,28 @@
 
 int main(void)
 {
-    protocol_parser parser;
-    protocol_reset(&parser);
-    protocol_feed(&parser, PROTOCOL_SYNC);
-    protocol_feed(&parser, 80u);
-    protocol_feed(&parser, 1u);
-    for (unsigned int i = 0; i < 80u; ++i) {
-        if (protocol_feed(&parser, 0x55u)) return 1;
+    for (unsigned int length = 65u; length <= 255u; ++length) {
+        protocol_parser parser;
+        protocol_reset(&parser);
+        for (unsigned int i = 0; i < PROTOCOL_MAX_PAYLOAD; ++i) {
+            parser.frame.payload[i] = 0x5au;
+        }
+        protocol_feed(&parser, PROTOCOL_SYNC);
+        if (protocol_feed(&parser, (uint8_t)length)) return 1;
+#ifdef GATEWAY_VARIANT_V11
+        if (!parser.boundary_violation || parser.rejected_offset != 64u) return 2;
+#endif
+        for (unsigned int i = 0; i < PROTOCOL_MAX_PAYLOAD; ++i) {
+            if (parser.frame.payload[i] != 0x5au) return 3;
+        }
+        protocol_reset(&parser);
+#ifdef GATEWAY_VARIANT_V11
+        if (parser.boundary_violation) return 4;
+#endif
+        protocol_feed(&parser, PROTOCOL_SYNC);
+        protocol_feed(&parser, 0u);
+        protocol_feed(&parser, 0u);
+        if (!protocol_feed(&parser, 0u)) return 5;
     }
-    return parser.state == PROTOCOL_WAIT_SYNC ? 0 : 2;
+    return 0;
 }

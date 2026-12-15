@@ -25,6 +25,11 @@ typedef struct {
 
 typedef struct {
     protocol_state state;
+#ifdef GATEWAY_VARIANT_V11
+    /* Simulation diagnostic, cleared by reset or the next sync byte. */
+    bool boundary_violation;
+    uint8_t rejected_offset;
+#endif
     uint32_t last_byte_ms;
     uint8_t offset;
     uint8_t crc;
