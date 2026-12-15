@@ -107,7 +107,14 @@ timestamps queued bytes. An inter-byte gap of at least 100 ms resets an
 incomplete frame, including gaps within a queued burst. The main loop also
 expires incomplete frames while idle. Unsigned subtraction handles counter
 wrap provided processing continues within one counter period (about 49 days).
-Renode boot, UART and timer peripheral validation remain pending.
+The independent watchdog uses LSI with a /32 prescaler and reload value 1999,
+giving a nominal two-second timeout at 32 kHz. Actual duration varies with LSI
+frequency. The main loop services it on each iteration, including idle polls.
+Invalid configuration or a stuck update flag enters the default trap. An
+already-started watchdog then resets the device.
+Versioned defaults are retained in the flash `.gateway_config` section and copied
+to `gateway_settings` in RAM at boot. Changes to RAM configuration are volatile.
+Renode boot, UART, timer and watchdog peripheral validation remain pending.
 
 ## Installation (Development)
 

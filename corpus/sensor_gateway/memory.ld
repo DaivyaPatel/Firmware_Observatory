@@ -30,6 +30,12 @@ SECTIONS
         . = ALIGN(4);
     } > FLASH
 
+    .gateway_config :
+    {
+        . = ALIGN(4);
+        KEEP(*(.gateway_config))
+    } > FLASH
+
     .ARM.extab :
     {
         *(.ARM.extab* .gnu.linkonce.armextab.*)

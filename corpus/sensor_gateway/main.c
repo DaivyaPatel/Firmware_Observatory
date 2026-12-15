@@ -4,6 +4,8 @@
 #include "uart_rx.h"
 #include "protocol.h"
 #include "frame_clock.h"
+#include "config.h"
+#include "watchdog.h"
 
 #define MMIO32(address) (*(volatile uint32_t *)(uintptr_t)(address))
 #define RCC_CR MMIO32(0x40023800u)
@@ -66,9 +68,15 @@ int main(void)
     protocol_reset(&parser);
     led_init();
     frame_clock_init();
+    gateway_config_init();
+    if (!watchdog_init(&gateway_settings)) {
+        Default_Handler();
+        for (;;) {}
+    }
     uart_rx_init();
     bool led_on = false;
     for (;;) {
+        watchdog_service();
         /* Sample time before checking the queue. A concurrently arriving
          * byte is either consumed first or belongs after this idle sample.
          */
