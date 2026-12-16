@@ -37,6 +37,24 @@ static atomic_uint tail;
 static atomic_uint errors;
 static atomic_uint dropped;
 
+static void queue_received_byte(uint8_t byte)
+{
+    unsigned int write_index = atomic_load_explicit(&head, memory_order_relaxed);
+    unsigned int next = (write_index + 1u) & RING_MASK;
+    if (next == atomic_load_explicit(&tail, memory_order_acquire)) {
+        gap_pending = true;
+        atomic_store_explicit(&dropped,
+            atomic_load_explicit(&dropped, memory_order_relaxed) + 1u,
+            memory_order_relaxed);
+        return;
+    }
+    buffer[write_index].received_at_ms = frame_clock_now();
+    buffer[write_index].value = byte;
+    buffer[write_index].discontinuity = gap_pending;
+    gap_pending = false;
+    atomic_store_explicit(&head, next, memory_order_release);
+}
+
 void uart_rx_init(void)
 {
     RCC_AHB1ENR |= 1u;
@@ -78,20 +96,7 @@ void USART2_IRQHandler(void)
     if ((status & RXNE) == 0u) {
         return;
     }
-    unsigned int write_index = atomic_load_explicit(&head, memory_order_relaxed);
-    unsigned int next = (write_index + 1u) & RING_MASK;
-    if (next == atomic_load_explicit(&tail, memory_order_acquire)) {
-        gap_pending = true;
-        atomic_store_explicit(&dropped,
-            atomic_load_explicit(&dropped, memory_order_relaxed) + 1u,
-            memory_order_relaxed);
-        return;
-    }
-    buffer[write_index].received_at_ms = frame_clock_now();
-    buffer[write_index].value = byte;
-    buffer[write_index].discontinuity = gap_pending;
-    gap_pending = false;
-    atomic_store_explicit(&head, next, memory_order_release);
+    queue_received_byte(byte);
 }
 
 bool uart_rx_read(uart_rx_byte *byte)
