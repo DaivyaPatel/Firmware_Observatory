@@ -78,7 +78,7 @@ The vector order follows the [ST device definition](https://github.com/STMicroel
 
 
 Build the gateway firmware with GNU Make and the ARM GNU toolchain. The
-`matrix` target builds v1.0 at `-O0`, `-O2`, `-Os`, and `-O2 -flto`.
+`matrix` target builds v1.0 and v1.1 at `-O0`, `-O2`, `-Os`, and `-O2 -flto`.
 
 ```bash
 make -C corpus/sensor_gateway VERSION=v1.0

@@ -16,6 +16,7 @@ FLASH_END = FLASH_START + 1024 * 1024
 RAM_START = 0x20000000
 RAM_END = RAM_START + 128 * 1024
 OPTIONS = ("O0", "O2", "Os", "lto")
+VERSIONS = ("v1.0", "v1.1")
 ROOT = Path(__file__).resolve().parents[1] / "corpus" / "sensor_gateway" / "build"
 FIRMWARE = ROOT.parent
 OPT_FLAGS = {"O0": ["-O0"], "O2": ["-O2"], "Os": ["-Os"], "lto": ["-O2", "-flto"]}
@@ -83,8 +84,10 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def write_manifest(build_dir: Path, toolchain: str, option: str, compiler: str) -> None:
-    version = subprocess.run(
+def write_manifest(
+    build_dir: Path, toolchain: str, firmware_version: str, option: str, compiler: str
+) -> None:
+    compiler_version = subprocess.run(
         [compiler, "--version"], check=True, capture_output=True, text=True, timeout=10
     ).stdout.splitlines()[0]
     inputs = sorted(
@@ -100,13 +103,14 @@ def write_manifest(build_dir: Path, toolchain: str, option: str, compiler: str) 
     outputs = ("gateway.elf", "gateway.bin", "gateway.map")
     manifest = {
         "compiler": compiler,
-        "compiler_version": version,
-        "version": "v1.0",
+        "compiler_version": compiler_version,
+        "version": firmware_version,
         "toolchain": toolchain,
         "optimization": OPT_FLAGS[option],
         "target": "cortex-m4, Thumb, soft float",
         "build_command": (
-            f"make -C corpus/sensor_gateway VERSION=v1.0 OPT={option} TOOLCHAIN={toolchain}"
+            f"make -C corpus/sensor_gateway VERSION={firmware_version} "
+            f"OPT={option} TOOLCHAIN={toolchain}"
         ),
         "input_sha256": {path.name: sha256(path) for path in inputs},
         "output_sha256": {name: sha256(build_dir / name) for name in outputs},
@@ -122,10 +126,11 @@ def main() -> None:
     parser.add_argument("--compiler", help="compiler executable used for this build")
     args = parser.parse_args()
     compiler = args.compiler or ("clang" if args.toolchain == "llvm" else "arm-none-eabi-gcc")
-    for option in OPTIONS:
-        build_dir = ROOT / args.toolchain / "v1.0" / option
-        verify(build_dir)
-        write_manifest(build_dir, args.toolchain, option, compiler)
+    for firmware_version in VERSIONS:
+        for option in OPTIONS:
+            build_dir = ROOT / args.toolchain / firmware_version / option
+            verify(build_dir)
+            write_manifest(build_dir, args.toolchain, firmware_version, option, compiler)
 
 
 if __name__ == "__main__":
