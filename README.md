@@ -84,13 +84,15 @@ Build the gateway firmware with GNU Make and the ARM GNU toolchain. The
 make -C corpus/sensor_gateway VERSION=v1.0
 make -C corpus/sensor_gateway VERSION=v1.1
 make -C corpus/sensor_gateway matrix
+make -C corpus/sensor_gateway verify-matrix
 ```
 
 Use `OPT=O0`, `OPT=O2`, `OPT=Os`, or `OPT=lto` for an individual build.
 Clang/LLD builds use `TOOLCHAIN=llvm`; on Windows, `mingw32-make` can replace
 `make`. Outputs are `build/<toolchain>/<version>/<opt>/gateway.elf`,
 `gateway.bin`, and `gateway.map` inside the firmware directory. The defaults
-are GCC, v1.0, and `-Os`. Version v1.1 simulates a missing payload guard by recording a boundary
+are GCC, v1.0, and `-Os`. `verify-matrix` checks the artifacts, ARM vector
+entries, and allocated flash/RAM sections using pyelftools. Version v1.1 simulates a missing payload guard by recording a boundary
 violation, rejected offset, buffer capacity, and frame length when an oversized length arrives. Both versions
 reject oversized lengths before copying payload. Native tests verify all
 oversized byte lengths, payload preservation and subsequent valid frames.

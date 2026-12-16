@@ -38,7 +38,7 @@ CFLAGS += -ffreestanding -fno-common -ffunction-sections -fdata-sections
 CFLAGS += -Wall -Wextra -Werror
 LDFLAGS = $(LINKER_FLAGS) -nostdlib $(OPT_FLAGS) -Wl,--gc-sections -Wl,-Map,$(BUILD_DIR)/gateway.map -T memory.ld
 
-.PHONY: all matrix
+.PHONY: all matrix verify-matrix
 all: $(BUILD_DIR)/gateway.bin
 
 matrix:
@@ -46,6 +46,9 @@ matrix:
 	$(MAKE) VERSION=v1.0 OPT=O2 TOOLCHAIN=$(TOOLCHAIN)
 	$(MAKE) VERSION=v1.0 OPT=Os TOOLCHAIN=$(TOOLCHAIN)
 	$(MAKE) VERSION=v1.0 OPT=lto TOOLCHAIN=$(TOOLCHAIN)
+
+verify-matrix: matrix
+	$(PYTHON) ../../scripts/verify_firmware.py --toolchain $(TOOLCHAIN)
 
 $(BUILD_DIR):
 	$(if $(filter Windows_NT,$(OS)),mkdir $(subst /,\,$(BUILD_DIR)),mkdir -p $(BUILD_DIR))
@@ -78,7 +81,11 @@ $(BUILD_DIR)/gateway.elf: $(BUILD_DIR)/main.o $(BUILD_DIR)/uart_rx.o $(BUILD_DIR
 $(BUILD_DIR)/gateway.bin: $(BUILD_DIR)/gateway.elf
 	$(OBJCOPY) -O binary $< $@
 
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+else
 PYTHON ?= python3
+endif
 .PHONY: test
 test:
 	$(PYTHON) ../../scripts/test_firmware.py
