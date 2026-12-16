@@ -92,7 +92,9 @@ Clang/LLD builds use `TOOLCHAIN=llvm`; on Windows, `mingw32-make` can replace
 `make`. Outputs are `build/<toolchain>/<version>/<opt>/gateway.elf`,
 `gateway.bin`, and `gateway.map` inside the firmware directory. The defaults
 are GCC, v1.0, and `-Os`. `verify-matrix` checks the artifacts, ARM vector
-entries, and allocated flash/RAM sections using pyelftools. Version v1.1 simulates a missing payload guard by recording a boundary
+entries, and allocated flash/RAM sections using pyelftools. It writes a local
+`manifest.json` beside each build with compiler version, build options, and
+SHA-256 hashes of inputs and outputs. Version v1.1 simulates a missing payload guard by recording a boundary
 violation, rejected offset, buffer capacity, and frame length when an oversized length arrives. Both versions
 reject oversized lengths before copying payload. Native tests verify all
 oversized byte lengths, payload preservation and subsequent valid frames.

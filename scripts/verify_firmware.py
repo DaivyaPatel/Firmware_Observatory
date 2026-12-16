@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import struct
+import subprocess
 from pathlib import Path
 
 from elftools.elf.elffile import ELFFile
@@ -14,6 +17,8 @@ RAM_START = 0x20000000
 RAM_END = RAM_START + 128 * 1024
 OPTIONS = ("O0", "O2", "Os", "lto")
 ROOT = Path(__file__).resolve().parents[1] / "corpus" / "sensor_gateway" / "build"
+FIRMWARE = ROOT.parent
+OPT_FLAGS = {"O0": ["-O0"], "O2": ["-O2"], "Os": ["-Os"], "lto": ["-O2", "-flto"]}
 
 
 def check(condition: bool, message: str) -> None:
@@ -70,12 +75,57 @@ def verify(build_dir: Path) -> None:
     print(f"Verified {build_dir}")
 
 
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(build_dir: Path, toolchain: str, option: str, compiler: str) -> None:
+    version = subprocess.run(
+        [compiler, "--version"], check=True, capture_output=True, text=True, timeout=10
+    ).stdout.splitlines()[0]
+    inputs = sorted(
+        (
+            *FIRMWARE.glob("*.c"),
+            *FIRMWARE.glob("*.h"),
+            FIRMWARE / "startup.s",
+            FIRMWARE / "memory.ld",
+            FIRMWARE / "Makefile",
+        ),
+        key=lambda path: path.name,
+    )
+    outputs = ("gateway.elf", "gateway.bin", "gateway.map")
+    manifest = {
+        "compiler": compiler,
+        "compiler_version": version,
+        "version": "v1.0",
+        "toolchain": toolchain,
+        "optimization": OPT_FLAGS[option],
+        "target": "cortex-m4, Thumb, soft float",
+        "build_command": (
+            f"make -C corpus/sensor_gateway VERSION=v1.0 OPT={option} TOOLCHAIN={toolchain}"
+        ),
+        "input_sha256": {path.name: sha256(path) for path in inputs},
+        "output_sha256": {name: sha256(build_dir / name) for name in outputs},
+    }
+    (build_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--toolchain", choices=("gcc", "llvm"), default="gcc")
+    parser.add_argument("--compiler", help="compiler executable used for this build")
     args = parser.parse_args()
+    compiler = args.compiler or ("clang" if args.toolchain == "llvm" else "arm-none-eabi-gcc")
     for option in OPTIONS:
-        verify(ROOT / args.toolchain / "v1.0" / option)
+        build_dir = ROOT / args.toolchain / "v1.0" / option
+        verify(build_dir)
+        write_manifest(build_dir, args.toolchain, option, compiler)
 
 
 if __name__ == "__main__":

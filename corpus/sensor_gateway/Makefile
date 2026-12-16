@@ -48,30 +48,30 @@ matrix:
 	$(MAKE) VERSION=v1.0 OPT=lto TOOLCHAIN=$(TOOLCHAIN)
 
 verify-matrix: matrix
-	$(PYTHON) ../../scripts/verify_firmware.py --toolchain $(TOOLCHAIN)
+	$(PYTHON) ../../scripts/verify_firmware.py --toolchain $(TOOLCHAIN) --compiler $(CC)
 
 $(BUILD_DIR):
 	$(if $(filter Windows_NT,$(OS)),mkdir $(subst /,\,$(BUILD_DIR)),mkdir -p $(BUILD_DIR))
 
-$(BUILD_DIR)/main.o: main.c uart_rx.h protocol.h frame_clock.h config.h watchdog.h | $(BUILD_DIR)
+$(BUILD_DIR)/main.o: main.c uart_rx.h protocol.h frame_clock.h config.h watchdog.h Makefile | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(VARIANT_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/uart_rx.o: uart_rx.c uart_rx.h frame_clock.h | $(BUILD_DIR)
+$(BUILD_DIR)/uart_rx.o: uart_rx.c uart_rx.h frame_clock.h Makefile | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(VARIANT_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/protocol.o: protocol.c protocol.h | $(BUILD_DIR)
+$(BUILD_DIR)/protocol.o: protocol.c protocol.h Makefile | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(VARIANT_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/frame_clock.o: frame_clock.c frame_clock.h | $(BUILD_DIR)
+$(BUILD_DIR)/frame_clock.o: frame_clock.c frame_clock.h Makefile | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(VARIANT_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/config.o: config.c config.h | $(BUILD_DIR)
+$(BUILD_DIR)/config.o: config.c config.h Makefile | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(VARIANT_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/watchdog.o: watchdog.c watchdog.h config.h frame_clock.h | $(BUILD_DIR)
+$(BUILD_DIR)/watchdog.o: watchdog.c watchdog.h config.h frame_clock.h Makefile | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(VARIANT_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/startup.o: startup.s | $(BUILD_DIR)
+$(BUILD_DIR)/startup.o: startup.s Makefile | $(BUILD_DIR)
 	$(CC) $(TARGET_FLAGS) -mcpu=cortex-m4 -mthumb -c $< -o $@
 
 $(BUILD_DIR)/gateway.elf: $(BUILD_DIR)/main.o $(BUILD_DIR)/uart_rx.o $(BUILD_DIR)/protocol.o $(BUILD_DIR)/frame_clock.o $(BUILD_DIR)/config.o $(BUILD_DIR)/watchdog.o $(BUILD_DIR)/startup.o memory.ld
