@@ -8,15 +8,21 @@ static volatile uint32_t data_register;
 static volatile uint32_t configuration_register;
 static unsigned int status_reads;
 static unsigned int data_reads;
+static unsigned int access_order;
+static unsigned int access_violation;
 
 static volatile uint32_t *mock_register(uintptr_t address)
 {
     if (address == 0x40004400u) {
         ++status_reads;
+        if (access_order != 0u) access_violation = 1u;
+        access_order = 1u;
         return &status_register;
     }
     if (address == 0x40004404u) {
         ++data_reads;
+        if (access_order != 1u) access_violation = 1u;
+        access_order = 2u;
         status_register = 0u; /* Model SR/DR clearing at DR access. */
         return &data_register;
     }
@@ -28,6 +34,7 @@ static volatile uint32_t *mock_register(uintptr_t address)
 
 static void receive(uint8_t byte, uint32_t status)
 {
+    access_order = 0u;
     data_register = byte;
     status_register = status;
     USART2_IRQHandler();
@@ -59,7 +66,12 @@ int main(void)
     }
 
     for (unsigned int error = 1u; error <= 8u; error <<= 1) {
+        unsigned int prior_status_reads = status_reads;
+        unsigned int prior_data_reads = data_reads;
         receive(55u, RXNE | error);
+        if (access_violation || access_order != 2u
+            || status_reads != prior_status_reads + 1u
+            || data_reads != prior_data_reads + 1u) return 19;
         if (uart_rx_read(&byte) || status_register != 0u) return 10;
         receive(66u, RXNE);
         if (!uart_rx_read(&byte) || byte.value != 66u || !byte.discontinuity) return 11;
@@ -75,24 +87,28 @@ int main(void)
     if (status_reads < data_reads) return 16;
     protocol_parser parser;
     protocol_reset(&parser);
-    receive(PROTOCOL_SYNC, RXNE);
-    receive(0u, RXNE);
-    receive(0u, RXNE);
-    receive(99u, RXNE | 8u);
-    receive(0u, RXNE); /* Would complete a valid CRC across the loss. */
-    while (uart_rx_read(&byte)) {
-        if (byte.discontinuity) protocol_reset(&parser);
-        if (protocol_feed(&parser, byte.value)) return 17;
+    for (unsigned int error = 1u; error <= 8u; error <<= 1) {
+        receive(PROTOCOL_SYNC, RXNE);
+        receive(0u, RXNE);
+        receive(0u, RXNE);
+        receive(99u, RXNE | error);
+        receive(0u, RXNE); /* Would complete a valid CRC across the loss. */
+        while (uart_rx_read(&byte)) {
+            if (byte.discontinuity) protocol_reset(&parser);
+            if (protocol_feed(&parser, byte.value)) return 17;
+        }
+        if (parser.state != PROTOCOL_WAIT_SYNC) return 20;
+        receive(PROTOCOL_SYNC, RXNE);
+        receive(0u, RXNE);
+        receive(0u, RXNE);
+        receive(0u, RXNE);
+        unsigned int accepted = 0;
+        while (uart_rx_read(&byte)) {
+            if (byte.discontinuity) protocol_reset(&parser);
+            if (protocol_feed(&parser, byte.value)) ++accepted;
+        }
+        if (accepted != 1u) return 18;
     }
-    receive(PROTOCOL_SYNC, RXNE);
-    receive(0u, RXNE);
-    receive(0u, RXNE);
-    receive(0u, RXNE);
-    unsigned int accepted = 0;
-    while (uart_rx_read(&byte)) {
-        if (byte.discontinuity) protocol_reset(&parser);
-        if (protocol_feed(&parser, byte.value)) ++accepted;
-    }
-    if (accepted != 1u) return 18;
+    if (access_violation || uart_rx_error_count() != 10u) return 21;
     return 0;
 }
