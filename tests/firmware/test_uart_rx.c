@@ -83,7 +83,11 @@ int main(void)
     receive(0u, 0u);
     if (data_reads != previous_reads || uart_rx_read(&byte)) return 14;
     receive(0u, 8u); /* Error interrupt without RXNE still clears DR. */
-    if (data_reads != previous_reads + 1u || status_register != 0u) return 15;
+    if (data_reads != previous_reads + 1u || status_register != 0u
+        || access_order != 2u || access_violation || uart_rx_read(&byte)) return 15;
+    receive(88u, RXNE);
+    if (!uart_rx_read(&byte) || byte.value != 88u || !byte.discontinuity
+        || uart_rx_read(&byte)) return 22;
     if (status_reads < data_reads) return 16;
     protocol_parser parser;
     protocol_reset(&parser);
