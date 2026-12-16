@@ -77,15 +77,20 @@ handlers are weak Thumb aliases that application handlers can override.
 The vector order follows the [ST device definition](https://github.com/STMicroelectronics/cmsis-device-f4/blob/master/Source/Templates/gcc/startup_stm32f407xx.s).
 
 
-Build the gateway firmware with GNU Make and the ARM GNU toolchain.
+Build the gateway firmware with GNU Make and the ARM GNU toolchain. The
+`matrix` target builds v1.0 at `-O0`, `-O2`, `-Os`, and `-O2 -flto`.
 
 ```bash
 make -C corpus/sensor_gateway VERSION=v1.0
 make -C corpus/sensor_gateway VERSION=v1.1
+make -C corpus/sensor_gateway matrix
 ```
 
-Outputs are  `build/<version>/gateway.elf`, `build/<version>/gateway.bin` and `build/<version>/gateway.map`
-inside the firmware directory. The default is v1.0. Version v1.1 simulates a missing payload guard by recording a boundary
+Use `OPT=O0`, `OPT=O2`, `OPT=Os`, or `OPT=lto` for an individual build.
+Clang/LLD builds use `TOOLCHAIN=llvm`; on Windows, `mingw32-make` can replace
+`make`. Outputs are `build/<toolchain>/<version>/<opt>/gateway.elf`,
+`gateway.bin`, and `gateway.map` inside the firmware directory. The defaults
+are GCC, v1.0, and `-Os`. Version v1.1 simulates a missing payload guard by recording a boundary
 violation, rejected offset, buffer capacity, and frame length when an oversized length arrives. Both versions
 reject oversized lengths before copying payload. Native tests verify all
 oversized byte lengths, payload preservation and subsequent valid frames.
