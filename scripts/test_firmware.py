@@ -25,6 +25,10 @@ def main() -> None:
             firmware / "protocol.c",
         ],
         "oversized_v11": [ROOT / "tests/firmware/test_oversized_frame.c", firmware / "protocol.c"],
+        "timeout_recovery": [
+            ROOT / "tests/firmware/test_timeout_recovery.c",
+            firmware / "protocol.c",
+        ],
         "watchdog": [ROOT / "tests/firmware/test_watchdog.c", firmware / "config.c"],
         "frame_clock": [ROOT / "tests/firmware/test_frame_clock.c"],
         "protocol": [ROOT / "tests/firmware/test_protocol.c", firmware / "protocol.c"],
