@@ -15,6 +15,8 @@ void protocol_reset(protocol_parser *parser)
 #ifdef GATEWAY_VARIANT_V11
     parser->boundary_violation = false;
     parser->rejected_offset = 0u;
+    parser->rejected_length = 0u;
+    parser->buffer_capacity = PROTOCOL_MAX_PAYLOAD;
 #endif
     parser->last_byte_ms = 0u;
     parser->offset = 0u;
@@ -37,6 +39,7 @@ bool protocol_feed(protocol_parser *parser, uint8_t byte)
             /* Record the first write that a missing guard would permit. */
             parser->boundary_violation = true;
             parser->rejected_offset = PROTOCOL_MAX_PAYLOAD;
+            parser->rejected_length = byte;
 #endif
             /* Repeated sync bytes can begin a new header. */
             if (byte == PROTOCOL_SYNC) {

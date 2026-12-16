@@ -29,6 +29,8 @@ typedef struct {
     /* Simulation diagnostic, cleared by reset or the next sync byte. */
     bool boundary_violation;
     uint8_t rejected_offset;
+    uint8_t rejected_length;
+    uint8_t buffer_capacity;
 #endif
     uint32_t last_byte_ms;
     uint8_t offset;

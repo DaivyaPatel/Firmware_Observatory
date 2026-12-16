@@ -43,7 +43,7 @@ def main() -> None:
             command += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
         command += [str(source) for source in sources] + ["-o", str(output)]
         subprocess.run(command, check=True)
-        subprocess.run([str(output)], check=True)
+        subprocess.run([str(output)], check=True, timeout=10)
         print(f"Firmware {name} regression tests passed", flush=True)
 
 

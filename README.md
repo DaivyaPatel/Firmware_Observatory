@@ -86,7 +86,7 @@ make -C corpus/sensor_gateway VERSION=v1.1
 
 Outputs are  `build/<version>/gateway.elf`, `build/<version>/gateway.bin` and `build/<version>/gateway.map`
 inside the firmware directory. The default is v1.0. Version v1.1 simulates a missing payload guard by recording a boundary
-violation and rejected offset when an oversized length arrives. Both versions
+violation, rejected offset, buffer capacity, and frame length when an oversized length arrives. Both versions
 reject oversized lengths before copying payload. Native tests verify all
 oversized byte lengths, payload preservation and subsequent valid frames.
 The simulation supports defensive regression checks. Actual RAM-corruption

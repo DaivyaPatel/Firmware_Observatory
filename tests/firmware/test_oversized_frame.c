@@ -11,7 +11,9 @@ int main(void)
         protocol_feed(&parser, PROTOCOL_SYNC);
         if (protocol_feed(&parser, (uint8_t)length)) return 1;
 #ifdef GATEWAY_VARIANT_V11
-        if (!parser.boundary_violation || parser.rejected_offset != 64u) return 2;
+        if (!parser.boundary_violation || parser.rejected_offset != 64u
+            || parser.rejected_length != length
+            || parser.buffer_capacity != PROTOCOL_MAX_PAYLOAD) return 2;
 #endif
         for (unsigned int i = 0; i < PROTOCOL_MAX_PAYLOAD; ++i) {
             if (parser.frame.payload[i] != 0x5au) return 3;
