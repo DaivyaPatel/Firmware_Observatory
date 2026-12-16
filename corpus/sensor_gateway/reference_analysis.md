@@ -9,8 +9,8 @@ This analysis uses the stripped `-O2` LLVM build at
 Ghidra 11.3.1 imported and analyzed it with `ARM:LE:32:Cortex`, explicitly
 selected for the Cortex-M4 target. Addresses below were manually checked
 against the stripped ELF's bytes, LLVM disassembly, and Ghidra's analyzed
-memory blocks and instructions. Ghidra UI inspection remains pending because
-the available computer-use interface could not access the Ghidra window.
+memory blocks and instructions. The Ghidra CodeBrowser UI was also checked
+against the saved `Reference` project and this dossier.
 
 | Region or entry | Address | Evidence |
 | --- | --- | --- |
@@ -44,7 +44,17 @@ Ghidra identified the reset routine as its `entry` function at
 and the two calls at `0x0800074e` and `0x08000752` as branches to
 `0x08000188` and `0x080001f4`. The vector table is data, not instructions.
 The `0x08000344` USART2 handler entry was decoded as a register-saving
-`push` instruction. UI cross-check remains pending.
+`push` instruction.
+
+In the Ghidra 11.3.1 UI, the Memory Map showed `.isr_vector` at
+`0x08000000` to `0x08000187`, `.text` at `0x08000188` to `0x0800077f`,
+`.gateway_config` at `0x08000780` to `0x0800078b`, `.ARM.exidx` at
+`0x0800078c` to `0x0800079b`, `.bss` at `0x20000000` to `0x20000c1f`,
+and `.stack` at `0x2001f000` to `0x2001ffff`. The Listing showed the reset
+entry at `0x08000718` and the USART2 handler at `0x08000344`. Within the
+handler, it decoded reads from `0x40004400` at `0x08000350` and
+`0x40004404` at `0x08000358`. These observations matched the independent
+disassembly and the dossier; no discrepancy was found in the checked views.
 
 ## MMIO instruction inventory
 
