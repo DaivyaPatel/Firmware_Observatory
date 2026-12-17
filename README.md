@@ -145,6 +145,10 @@ observatory --version
 observatory doctor
 ```
 
+`observatory.loader.hash_binary(path, profile)` records the input SHA-256,
+validated target profile SHA-256, and byte count. It rejects empty images and
+limits input to 64 MiB by default; callers can set `max_size` in bytes.
+
 ### Code Quality Checks
 
 ```bash
