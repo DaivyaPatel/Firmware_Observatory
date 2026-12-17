@@ -37,8 +37,8 @@ class _Span:
         return self.base + len(self.data) - 1
 
 
-def _read_prefix(spans: list[_Span], bases: list[int], address: int) -> bytes | None:
-    remaining = VECTOR_PREFIX_SIZE
+def _read_bytes(spans: list[_Span], bases: list[int], address: int, size: int) -> bytes | None:
+    remaining = size
     cursor = address
     parts: list[bytes] = []
     index = bisect_right(bases, cursor) - 1
@@ -97,7 +97,7 @@ def scan_vector_tables(
             for region in flash
         ):
             continue
-        prefix = _read_prefix(spans, bases, address)
+        prefix = _read_bytes(spans, bases, address, VECTOR_PREFIX_SIZE)
         if prefix is None:
             continue
         candidates.append(
@@ -113,3 +113,22 @@ def scan_vector_tables(
             )
         )
     return candidates
+
+
+def read_mapped_bytes(segments: Iterable[LoadSegment], address: int, size: int) -> bytes | None:
+    """Read contiguous file-backed bytes at virtual addresses, or return None for a gap."""
+    if size < 0:
+        raise ValueError("size must be non-negative")
+    spans = []
+    for segment in segments:
+        if len(segment.data) != segment.file_size:
+            raise ValueError("segment data length differs from file_size")
+        if segment.file_size:
+            spans.append(_Span(segment.virtual_address, segment.data))
+    spans.sort(key=lambda span: span.base)
+    for previous, current in zip(spans, spans[1:], strict=False):
+        if current.base <= previous.end:
+            raise ValueError("overlapping file-backed segments are ambiguous")
+    if size == 0:
+        return b""
+    return _read_bytes(spans, [span.base for span in spans], address, size)

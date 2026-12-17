@@ -8,9 +8,11 @@ from observatory.loader.raw import RawImage, load_bin
 from observatory.loader.vector_scoring import (
     CoreVectorAssessment,
     HandlerAssessment,
+    IrqTableAssessment,
     StackPointerAssessment,
     score_core_vectors,
     score_initial_sp,
+    score_irq_vectors,
 )
 from observatory.loader.vectors import VectorTableCandidate, scan_vector_tables
 
@@ -21,6 +23,7 @@ __all__ = [
     "ElfSection",
     "ElfSymbol",
     "HandlerAssessment",
+    "IrqTableAssessment",
     "LoadSegment",
     "MemoryModel",
     "RawImage",
@@ -33,4 +36,5 @@ __all__ = [
     "scan_vector_tables",
     "score_core_vectors",
     "score_initial_sp",
+    "score_irq_vectors",
 ]

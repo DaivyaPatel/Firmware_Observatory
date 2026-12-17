@@ -170,6 +170,9 @@ are marked when they match a candidate.
 alignment, including the valid one-past-the-end initial stack pointer.
 `score_core_vectors(candidate, segments, profile)` checks Reset, NMI,
 HardFault, and SysTick pointers for Thumb state and mapped executable bytes.
+`score_irq_vectors(candidate, segments, profile, irq_count=...)` measures IRQ
+pointer density and reports repeated versus distinct handlers. It samples 32
+IRQ entries by default; pass the device's known IRQ count for full coverage.
 
 ### Code Quality Checks
 

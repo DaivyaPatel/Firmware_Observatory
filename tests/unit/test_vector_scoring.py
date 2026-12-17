@@ -9,6 +9,7 @@ from observatory.loader import (
     VectorTableCandidate,
     score_core_vectors,
     score_initial_sp,
+    score_irq_vectors,
 )
 from observatory.svd.profile import MemoryRegion, TargetProfile
 
@@ -99,3 +100,30 @@ def test_core_vector_score_distinguishes_thumb_and_range_failures() -> None:
 def test_core_vector_score_requires_complete_prefix() -> None:
     with pytest.raises(ValueError, match="lacks core exception words"):
         score_core_vectors(_candidate(0x20000100), [], _profile())
+
+
+def test_irq_score_reports_density_and_dominant_alias_cluster() -> None:
+    pointers = [0x080000C1] * 6 + [0x080000D1, 0]
+    table = bytes(64) + b"".join(pointer.to_bytes(4, "little") for pointer in pointers)
+    segments = [
+        LoadSegment(0x08000000, 0x08000000, len(table), len(table), 4, table),
+        LoadSegment(0x080000C0, 0x080000C0, 32, 32, 5, bytes(32)),
+    ]
+    result = score_irq_vectors(_candidate(0x20000100), segments, _profile(), irq_count=8)
+    assert (result.available_count, result.valid_count, result.distinct_count) == (8, 7, 2)
+    assert (result.dominant_handler, result.dominant_count) == (0x080000C1, 6)
+    assert result.score == pytest.approx(0.90625)
+
+
+def test_irq_score_counts_missing_and_invalid_entries() -> None:
+    table = bytes(64) + (0x080000C0).to_bytes(4, "little") + bytes(4)
+    segment = LoadSegment(0x08000000, 0x08000000, len(table), len(table), 4, table)
+    result = score_irq_vectors(_candidate(0x20000100), [segment], _profile(), irq_count=8)
+    assert result.available_count == 2
+    assert result.valid_count == 0
+    assert result.score == 0
+
+
+def test_irq_score_rejects_invalid_requested_count() -> None:
+    with pytest.raises(ValueError, match="irq_count"):
+        score_irq_vectors(_candidate(0x20000100), [], _profile(), irq_count=0)

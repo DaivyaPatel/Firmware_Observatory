@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 from observatory.loader.elf import LoadSegment
-from observatory.loader.vectors import VectorTableCandidate
+from observatory.loader.vectors import VECTOR_PREFIX_SIZE, VectorTableCandidate, read_mapped_bytes
 from observatory.svd.profile import TargetProfile
 
 
@@ -40,6 +41,20 @@ class CoreVectorAssessment:
     nmi: HandlerAssessment
     hardfault: HandlerAssessment
     systick: HandlerAssessment
+
+
+@dataclass(frozen=True)
+class IrqTableAssessment:
+    """IRQ pointer density and repeated-handler evidence."""
+
+    score: float
+    requested_count: int
+    available_count: int
+    valid_count: int
+    distinct_count: int
+    dominant_handler: int | None
+    dominant_count: int
+    explanation: str
 
 
 def score_initial_sp(
@@ -107,3 +122,49 @@ def score_core_vectors(
     systick = assess("SysTick", candidate.systick_handler)
     total = 0.5 * reset.score + (nmi.score + hardfault.score + systick.score) / 6
     return CoreVectorAssessment(total, reset, nmi, hardfault, systick)
+
+
+def score_irq_vectors(
+    candidate: VectorTableCandidate,
+    segments: Iterable[LoadSegment],
+    profile: TargetProfile,
+    *,
+    irq_count: int = 32,
+) -> IrqTableAssessment:
+    """Score an explicit number of external IRQ words after the 16 core vectors."""
+    if not 1 <= irq_count <= 496:
+        raise ValueError("irq_count must be between 1 and 496")
+    mapped = tuple(segments)
+    executable = [segment for segment in mapped if segment.flags & 1 and segment.file_size]
+    regions = [region for region in profile.memory_regions if region.kind in {"flash", "ram"}]
+    valid: list[int] = []
+    available = 0
+    for index in range(irq_count):
+        word = read_mapped_bytes(mapped, candidate.address + VECTOR_PREFIX_SIZE + 4 * index, 4)
+        if word is None:
+            break
+        available += 1
+        pointer = int.from_bytes(word, "little")
+        address = pointer & ~1
+        if (
+            pointer & 1
+            and any(
+                segment.virtual_address <= address < segment.virtual_address + segment.file_size
+                for segment in executable
+            )
+            and any(region.base <= address <= region.end for region in regions)
+        ):
+            valid.append(pointer)
+
+    counts = Counter(valid)
+    dominant, dominant_count = counts.most_common(1)[0] if counts else (None, 0)
+    distinct = len(counts)
+    density = len(valid) / irq_count
+    score = 0.75 * density + 0.25 * min(distinct / 2, 1)
+    explanation = (
+        f"{len(valid)}/{irq_count} IRQ pointers map to Thumb executable bytes; "
+        f"{distinct} distinct handlers; dominant pointer appears {dominant_count} times"
+    )
+    return IrqTableAssessment(
+        score, irq_count, available, len(valid), distinct, dominant, dominant_count, explanation
+    )
