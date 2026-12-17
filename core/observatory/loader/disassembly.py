@@ -26,6 +26,7 @@ class EntryDisassembly:
     requested_count: int
     instructions: tuple[DecodedInstruction, ...]
     diagnostic: str | None
+    sampled_bytes: bytes = b""
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ def disassemble_entry(
         for insn in engine.disasm(code, address, count=count)
     )
     diagnostic = None if instructions else "no Thumb instruction decoded"
-    return EntryDisassembly(pointer, count, instructions, diagnostic)
+    return EntryDisassembly(pointer, count, instructions, diagnostic, code)
 
 
 def disassemble_candidate(
@@ -98,8 +99,8 @@ def disassemble_candidate(
     """Decode reset and the first distinct, nonzero IRQ entry targets."""
     if not 1 <= irq_count <= 496:
         raise ValueError("irq_count must be between 1 and 496")
-    if not 0 <= top_irq_entries <= irq_count:
-        raise ValueError("top_irq_entries must be between 0 and irq_count")
+    if not 0 <= top_irq_entries <= 16:
+        raise ValueError("top_irq_entries must be between 0 and 16")
     mapped = tuple(segments)
     reset = disassemble_entry(candidate.reset_handler, mapped, count=count)
     seen: set[int] = set()

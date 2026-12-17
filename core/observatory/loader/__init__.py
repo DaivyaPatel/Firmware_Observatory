@@ -8,6 +8,12 @@ from observatory.loader.disassembly import (
     disassemble_candidate,
     disassemble_entry,
 )
+from observatory.loader.disassembly_sanity import (
+    CandidateSanity,
+    EntrySanity,
+    assess_candidate_sanity,
+    assess_entry_sanity,
+)
 from observatory.loader.elf import ElfImage, ElfSection, ElfSymbol, LoadSegment, parse_elf
 from observatory.loader.errors import UnsupportedTargetError
 from observatory.loader.memory_model import MemoryModel
@@ -27,12 +33,14 @@ from observatory.loader.vectors import VectorTableCandidate, scan_vector_tables
 __all__ = [
     "BinaryProvenance",
     "CandidateDisassembly",
+    "CandidateSanity",
     "CoreVectorAssessment",
     "DecodedInstruction",
     "ElfImage",
     "ElfSection",
     "ElfSymbol",
     "EntryDisassembly",
+    "EntrySanity",
     "HandlerAssessment",
     "IrqTableAssessment",
     "IrqDisassembly",
@@ -43,6 +51,8 @@ __all__ = [
     "UnsupportedTargetError",
     "VectorTableCandidate",
     "hash_binary",
+    "assess_candidate_sanity",
+    "assess_entry_sanity",
     "disassemble_candidate",
     "disassemble_entry",
     "load_bin",

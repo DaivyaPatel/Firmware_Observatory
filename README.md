@@ -176,6 +176,8 @@ IRQ entries by default; pass the device's known IRQ count for full coverage.
 `disassemble_candidate(candidate, segments, irq_count=...)` uses Capstone Thumb
 mode to decode up to 24 instructions at Reset and the first three distinct IRQ
 targets by default. The instruction count can be set from 16 to 32.
+`assess_candidate_sanity(...)` penalizes undefined entry instructions, zero
+padding, and ASCII-like entry bytes before candidates are ranked.
 
 ### Code Quality Checks
 
