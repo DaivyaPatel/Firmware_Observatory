@@ -6,6 +6,7 @@ import hashlib
 from dataclasses import dataclass
 
 from observatory.loader.elf import LoadSegment
+from observatory.loader.errors import UnsupportedTargetError
 from observatory.loader.provenance import DEFAULT_MAX_BINARY_SIZE, BinaryProvenance
 from observatory.svd.profile import MemoryRegion, TargetProfile
 
@@ -50,8 +51,9 @@ def load_bin(
     if not any(
         region.base <= address and end <= region.end for region in profile.regions_of_kind("flash")
     ):
-        raise ValueError(
-            f"binary range 0x{address:08X}-0x{end:08X} does not fit a target flash region"
+        raise UnsupportedTargetError(
+            f"binary range 0x{address:08X}-0x{end:08X} exceeds target flash; "
+            "choose a matching profile or load_addr"
         )
 
     segment = LoadSegment(

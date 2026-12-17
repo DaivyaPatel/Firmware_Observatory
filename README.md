@@ -160,6 +160,8 @@ records with source data under `known_facts` and scanner guesses under
 their addresses, sizes, flags, and SHA-256 digests.
 Executable segments must fit wholly within one flash or RAM region in the
 target profile, using the segment's virtual address and memory size.
+Incompatible ELF targets and load ranges raise `UnsupportedTargetError` with
+the detected architecture or offending address range.
 
 ### Code Quality Checks
 

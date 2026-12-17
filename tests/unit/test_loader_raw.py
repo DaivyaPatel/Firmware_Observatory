@@ -12,7 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from observatory.cli import app
-from observatory.loader import load_bin
+from observatory.loader import UnsupportedTargetError, load_bin
 from observatory.svd.profile import MemoryRegion, TargetProfile
 
 
@@ -53,14 +53,15 @@ def test_raw_image_accepts_explicit_flash_offset_and_alias() -> None:
     ("data", "address", "message"),
     [
         (b"", None, "empty"),
-        (b"abcd", 0x0800000D, "does not fit"),
-        (b"a", 0x20000000, "does not fit"),
+        (b"abcd", 0x0800000D, "exceeds target flash"),
+        (b"a", 0x20000000, "exceeds target flash"),
         (b"a", -1, "32-bit"),
         (b"a", 0x1_0000_0000, "32-bit"),
     ],
 )
 def test_raw_image_rejects_invalid_input(data: bytes, address: int | None, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
+    error_type = UnsupportedTargetError if "exceeds target flash" in message else ValueError
+    with pytest.raises(error_type, match=message):
         load_bin(data, _profile(), load_addr=address)
 
 
@@ -89,3 +90,23 @@ def test_inspect_bin_cli_accepts_explicit_load_address() -> None:
     payload = json.loads(result.output)
     assert payload["load_address"] == 0x08000004
     assert payload["binary_size"] == 4
+
+
+def test_inspect_bin_cli_reports_target_size_error() -> None:
+    with (
+        patch("observatory.cli.load_target_profile", return_value=_profile()),
+        patch.object(Path, "open", return_value=BytesIO(b"abcd")),
+    ):
+        result = CliRunner().invoke(
+            app,
+            [
+                "inspect-bin",
+                "firmware.bin",
+                "--profile",
+                "target.yaml",
+                "--load-addr",
+                "0x0800000f",
+            ],
+        )
+    assert result.exit_code == 1
+    assert "exceeds target flash" in result.output

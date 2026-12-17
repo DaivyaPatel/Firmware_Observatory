@@ -9,6 +9,8 @@ from elftools.common.exceptions import ELFError
 from elftools.elf.elffile import ELFFile
 from elftools.elf.sections import SymbolTableSection
 
+from observatory.loader.errors import UnsupportedTargetError
+
 _RELEVANT_SECTIONS = frozenset({".text", ".rodata", ".data", ".bss"})
 
 
@@ -62,7 +64,12 @@ def parse_elf(data: bytes) -> ElfImage:
         elf = ELFFile(BytesIO(data))
         header = elf.header
         if elf.elfclass != 32 or not elf.little_endian or header["e_machine"] != "EM_ARM":
-            raise ValueError("expected a little-endian ELF32 ARM image")
+            raise UnsupportedTargetError(
+                "unsupported ELF target: expected little-endian ELF32 EM_ARM, "
+                f"got class={elf.elfclass}, "
+                f"endian={'little' if elf.little_endian else 'big'}, "
+                f"machine={header['e_machine']}"
+            )
 
         segments = tuple(
             LoadSegment(

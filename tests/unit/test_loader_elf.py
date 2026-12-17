@@ -6,7 +6,7 @@ import struct
 
 import pytest
 
-from observatory.loader import parse_elf
+from observatory.loader import UnsupportedTargetError, parse_elf
 
 
 def _elf_image(*, machine: int = 40, sections: bool = True) -> bytes:
@@ -88,5 +88,12 @@ def test_parse_elf_allows_absent_section_and_symbol_tables() -> None:
 
 @pytest.mark.parametrize("data", [b"", b"invalid", _elf_image(machine=3)])
 def test_parse_elf_rejects_invalid_or_non_arm_input(data: bytes) -> None:
-    with pytest.raises(ValueError):
+    error_type = UnsupportedTargetError if data.startswith(b"\x7fELF") else ValueError
+    with pytest.raises(error_type):
         parse_elf(data)
+
+
+def test_non_arm_error_names_expected_and_actual_architecture() -> None:
+    with pytest.raises(UnsupportedTargetError, match="expected little-endian ELF32 EM_ARM") as exc:
+        parse_elf(_elf_image(machine=3))
+    assert "machine=EM_386" in str(exc.value)

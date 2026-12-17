@@ -7,7 +7,7 @@ import hashlib
 import pytest
 from pydantic import ValidationError
 
-from observatory.loader import MemoryModel, load_bin
+from observatory.loader import MemoryModel, UnsupportedTargetError, load_bin
 from observatory.loader.elf import ElfImage, ElfSection, ElfSymbol, LoadSegment
 from observatory.loader.memory_model import InferredConfig, KnownFacts, VectorTableHypothesis
 from observatory.loader.provenance import BinaryProvenance
@@ -115,15 +115,58 @@ def test_executable_segment_must_fit_one_flash_or_ram_region(
         model = MemoryModel.from_elf(image, provenance, profile)
         assert MemoryModel.model_validate_json(model.model_dump_json()) == model
     else:
-        with pytest.raises(ValidationError, match="executable segment"):
+        with pytest.raises(UnsupportedTargetError, match="executable segment"):
             MemoryModel.from_elf(image, provenance, profile)
 
 
-def test_non_executable_segment_does_not_trigger_executable_range_check() -> None:
+def test_non_executable_segment_cannot_map_mmio() -> None:
     profile = _profile()
     segment = LoadSegment(0x40000000, 0x40000000, 1, 4, 4, b"x")
     image = ElfImage(entry=0x08000001, segments=(segment,), sections=(), symbols=())
     provenance = BinaryProvenance(
         binary_sha256="a" * 64, profile_sha256=profile.profile_sha256, binary_size=64
     )
-    assert MemoryModel.from_elf(image, provenance, profile).known_facts.segments[0].flags == 4
+    with pytest.raises(UnsupportedTargetError, match="PT_LOAD range"):
+        MemoryModel.from_elf(image, provenance, profile)
+
+
+def test_non_executable_segment_can_span_adjacent_ram_regions() -> None:
+    profile = TargetProfile(
+        name="split-ram",
+        family="stm32",
+        core="cortex-m4",
+        svd_path="test.svd",
+        memory_regions=[
+            MemoryRegion(name="flash", base=0x08000000, size=256, permissions="rx", kind="flash"),
+            MemoryRegion(name="ram1", base=0x20000000, size=128, permissions="rw", kind="ram"),
+            MemoryRegion(name="ram2", base=0x20000080, size=128, permissions="rw", kind="ram"),
+        ],
+    )
+    provenance = BinaryProvenance(
+        binary_sha256="a" * 64, profile_sha256=profile.profile_sha256, binary_size=64
+    )
+    image = ElfImage(
+        entry=0x08000001,
+        segments=(LoadSegment(0x20000000, 0x20000000, 0, 256, 6, b""),),
+        sections=(),
+        symbols=(),
+    )
+    assert (
+        MemoryModel.from_elf(image, provenance, profile).known_facts.segments[0].memory_size == 256
+    )
+
+
+def test_non_executable_segment_rejects_profile_gap_and_overflow() -> None:
+    profile = _profile()
+    provenance = BinaryProvenance(
+        binary_sha256="a" * 64, profile_sha256=profile.profile_sha256, binary_size=64
+    )
+    for address, size in [(0x200000FF, 2), (0xFFFF_FFFE, 4)]:
+        image = ElfImage(
+            entry=0x08000001,
+            segments=(LoadSegment(address, address, 0, size, 4, b""),),
+            sections=(),
+            symbols=(),
+        )
+        with pytest.raises(UnsupportedTargetError, match="PT_LOAD range"):
+            MemoryModel.from_elf(image, provenance, profile)

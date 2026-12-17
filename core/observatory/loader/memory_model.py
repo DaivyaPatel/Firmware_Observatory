@@ -8,6 +8,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from observatory.loader.elf import ElfImage, LoadSegment
+from observatory.loader.errors import UnsupportedTargetError
 from observatory.loader.provenance import BinaryProvenance
 from observatory.loader.raw import RawImage
 from observatory.svd.profile import TargetProfile
@@ -90,17 +91,37 @@ class KnownFacts(BaseModel):
             if region.kind in {"flash", "ram"}
         ]
         for segment in self.segments:
-            if not segment.flags & 1:  # ELF PF_X
-                continue
             start = segment.virtual_address
             end = start + segment.memory_size - 1
-            if segment.memory_size == 0 or not any(
-                region.base <= start and end <= region.end for region in addressable
+            if segment.memory_size == 0 and not segment.flags & 1:
+                continue
+            if segment.flags & 1 and (
+                segment.memory_size == 0
+                or not any(region.base <= start and end <= region.end for region in addressable)
             ):
-                raise ValueError(
+                raise UnsupportedTargetError(
                     f"executable segment 0x{start:08X}-0x{end:08X} "
                     "does not fit a target flash or RAM region"
                 )
+            cursor = start
+            kind = None
+            while cursor <= end:
+                region = next(
+                    (
+                        candidate
+                        for candidate in addressable
+                        if candidate.base <= cursor <= candidate.end
+                        and (kind is None or candidate.kind == kind)
+                    ),
+                    None,
+                )
+                if region is None:
+                    raise UnsupportedTargetError(
+                        f"PT_LOAD range 0x{start:08X}-0x{end:08X} "
+                        "exceeds target flash or RAM; choose a matching profile"
+                    )
+                kind = region.kind
+                cursor = region.end + 1
         return self
 
 

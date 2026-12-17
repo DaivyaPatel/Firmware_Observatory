@@ -12,7 +12,7 @@ from rich.table import Table
 
 from observatory import __version__
 from observatory.doctor import build_environment_manifest, write_environment_manifest
-from observatory.loader import load_bin
+from observatory.loader import UnsupportedTargetError, load_bin
 from observatory.loader.provenance import DEFAULT_MAX_BINARY_SIZE
 from observatory.svd.profile import load_target_profile
 
@@ -111,7 +111,7 @@ def inspect_bin(
         with binary.open("rb") as source:
             data = source.read(DEFAULT_MAX_BINARY_SIZE + 1)
         image = load_bin(data, profile, load_addr=address)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, UnsupportedTargetError) as exc:
         typer.echo(f"Cannot inspect binary: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
