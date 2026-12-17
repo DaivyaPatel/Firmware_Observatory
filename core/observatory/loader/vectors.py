@@ -22,6 +22,9 @@ class VectorTableCandidate:
     reset_handler: int
     alignments: tuple[int, ...]
     vtor_referenced: bool
+    nmi_handler: int | None = None
+    hardfault_handler: int | None = None
+    systick_handler: int | None = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,9 @@ def scan_vector_tables(
                 reset_handler=int.from_bytes(prefix[4:8], "little"),
                 alignments=tuple(value for value in ordered_alignments if address % value == 0),
                 vtor_referenced=address in referenced,
+                nmi_handler=int.from_bytes(prefix[8:12], "little"),
+                hardfault_handler=int.from_bytes(prefix[12:16], "little"),
+                systick_handler=int.from_bytes(prefix[60:64], "little"),
             )
         )
     return candidates

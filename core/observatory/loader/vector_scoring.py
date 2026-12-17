@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
+from observatory.loader.elf import LoadSegment
 from observatory.loader.vectors import VectorTableCandidate
 from observatory.svd.profile import TargetProfile
 
@@ -16,6 +18,28 @@ class StackPointerAssessment:
     in_ram: bool
     aligned: bool
     explanation: str
+
+
+@dataclass(frozen=True)
+class HandlerAssessment:
+    """Thumb and executable-range evidence for one vector pointer."""
+
+    pointer: int
+    thumb: bool
+    in_executable: bool
+    score: float
+    explanation: str
+
+
+@dataclass(frozen=True)
+class CoreVectorAssessment:
+    """Reset and core-exception pointer scores."""
+
+    score: float
+    reset: HandlerAssessment
+    nmi: HandlerAssessment
+    hardfault: HandlerAssessment
+    systick: HandlerAssessment
 
 
 def score_initial_sp(
@@ -42,3 +66,44 @@ def score_initial_sp(
     else:
         explanation = f"initial SP 0x{sp:08X} is 8-byte aligned in {region.name}"
     return StackPointerAssessment(score, in_ram, aligned, explanation)
+
+
+def score_core_vectors(
+    candidate: VectorTableCandidate,
+    segments: Iterable[LoadSegment],
+    profile: TargetProfile,
+) -> CoreVectorAssessment:
+    """Assess core vector pointers against mapped executable bytes and Thumb state."""
+    if (
+        candidate.nmi_handler is None
+        or candidate.hardfault_handler is None
+        or candidate.systick_handler is None
+    ):
+        raise ValueError("candidate lacks core exception words")
+
+    executable = [segment for segment in segments if segment.flags & 1 and segment.file_size]
+    regions = [region for region in profile.memory_regions if region.kind in {"flash", "ram"}]
+
+    def assess(name: str, pointer: int) -> HandlerAssessment:
+        address = pointer & ~1
+        thumb = bool(pointer & 1)
+        in_segment = any(
+            segment.virtual_address <= address < segment.virtual_address + segment.file_size
+            for segment in executable
+        )
+        in_region = any(region.base <= address <= region.end for region in regions)
+        in_executable = in_segment and in_region
+        score = (0.5 if thumb else 0.0) + (0.5 if in_executable else 0.0)
+        explanation = (
+            f"{name} 0x{pointer:08X}: "
+            f"{'Thumb' if thumb else 'Thumb bit clear'}, "
+            f"{'mapped executable bytes' if in_executable else 'outside mapped executable bytes'}"
+        )
+        return HandlerAssessment(pointer, thumb, in_executable, score, explanation)
+
+    reset = assess("Reset", candidate.reset_handler)
+    nmi = assess("NMI", candidate.nmi_handler)
+    hardfault = assess("HardFault", candidate.hardfault_handler)
+    systick = assess("SysTick", candidate.systick_handler)
+    total = 0.5 * reset.score + (nmi.score + hardfault.score + systick.score) / 6
+    return CoreVectorAssessment(total, reset, nmi, hardfault, systick)

@@ -28,7 +28,8 @@ def _segment(address: int, data: bytes) -> LoadSegment:
 
 
 def _vectors() -> bytes:
-    return (0x20001000).to_bytes(4, "little") + (0x08004101).to_bytes(4, "little") + bytes(56)
+    words = [0x20001000, 0x08004101, 0x08004111, 0x08004121] + [0] * 11 + [0x08004131]
+    return b"".join(word.to_bytes(4, "little") for word in words)
 
 
 def test_scanner_finds_bootloader_offset_and_marks_vtor_reference() -> None:
@@ -42,6 +43,11 @@ def test_scanner_finds_bootloader_offset_and_marks_vtor_reference() -> None:
     match = next(candidate for candidate in candidates if candidate.address == 0x08004000)
     assert match.initial_sp == 0x20001000
     assert match.reset_handler == 0x08004101
+    assert (match.nmi_handler, match.hardfault_handler, match.systick_handler) == (
+        0x08004111,
+        0x08004121,
+        0x08004131,
+    )
     assert match.alignments == (128, 256, 512)
     assert match.vtor_referenced
     assert all(candidate.address != 0x08004001 for candidate in candidates)

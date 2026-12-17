@@ -168,6 +168,8 @@ bootloader offsets. Only file-backed bytes are read; supplied VTOR addresses
 are marked when they match a candidate.
 `score_initial_sp(candidate, profile)` checks RAM stack bounds and 8-byte
 alignment, including the valid one-past-the-end initial stack pointer.
+`score_core_vectors(candidate, segments, profile)` checks Reset, NMI,
+HardFault, and SysTick pointers for Thumb state and mapped executable bytes.
 
 ### Code Quality Checks
 
