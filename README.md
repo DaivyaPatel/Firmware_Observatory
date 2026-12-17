@@ -166,6 +166,8 @@ the detected architecture or offending address range.
 vector candidates at 128, 256, and 512 byte flash boundaries, including
 bootloader offsets. Only file-backed bytes are read; supplied VTOR addresses
 are marked when they match a candidate.
+`score_initial_sp(candidate, profile)` checks RAM stack bounds and 8-byte
+alignment, including the valid one-past-the-end initial stack pointer.
 
 ### Code Quality Checks
 

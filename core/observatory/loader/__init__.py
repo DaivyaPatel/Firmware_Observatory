@@ -5,6 +5,7 @@ from observatory.loader.errors import UnsupportedTargetError
 from observatory.loader.memory_model import MemoryModel
 from observatory.loader.provenance import BinaryProvenance, hash_binary
 from observatory.loader.raw import RawImage, load_bin
+from observatory.loader.vector_scoring import StackPointerAssessment, score_initial_sp
 from observatory.loader.vectors import VectorTableCandidate, scan_vector_tables
 
 __all__ = [
@@ -15,10 +16,12 @@ __all__ = [
     "LoadSegment",
     "MemoryModel",
     "RawImage",
+    "StackPointerAssessment",
     "UnsupportedTargetError",
     "VectorTableCandidate",
     "hash_binary",
     "load_bin",
     "parse_elf",
     "scan_vector_tables",
+    "score_initial_sp",
 ]
