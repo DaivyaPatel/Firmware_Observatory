@@ -154,6 +154,10 @@ byte views, key sections, and available static symbols from ELF32 ARM images.
 profile flash and returns one loadable segment with provenance. The CLI command
 `observatory inspect-bin firmware.bin --profile profiles/stm32f407vg.yaml`
 reports its placement; `--load-addr 0x08004000` overrides the default flash base.
+`MemoryModel.from_elf(...)` and `MemoryModel.from_raw(...)` produce JSON-ready
+records with source data under `known_facts` and scanner guesses under
+`inferred_config`. Segment bytes stay in the parsed image; the model stores
+their addresses, sizes, flags, and SHA-256 digests.
 
 ### Code Quality Checks
 
