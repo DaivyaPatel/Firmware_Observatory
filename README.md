@@ -162,6 +162,10 @@ Executable segments must fit wholly within one flash or RAM region in the
 target profile, using the segment's virtual address and memory size.
 Incompatible ELF targets and load ranges raise `UnsupportedTargetError` with
 the detected architecture or offending address range.
+`scan_vector_tables(segments, profile, vtor_addresses=...)` returns unranked
+vector candidates at 128, 256, and 512 byte flash boundaries, including
+bootloader offsets. Only file-backed bytes are read; supplied VTOR addresses
+are marked when they match a candidate.
 
 ### Code Quality Checks
 
