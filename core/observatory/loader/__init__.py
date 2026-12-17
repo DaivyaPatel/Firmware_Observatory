@@ -1,5 +1,13 @@
 """Firmware image ingestion and provenance."""
 
+from observatory.loader.disassembly import (
+    CandidateDisassembly,
+    DecodedInstruction,
+    EntryDisassembly,
+    IrqDisassembly,
+    disassemble_candidate,
+    disassemble_entry,
+)
 from observatory.loader.elf import ElfImage, ElfSection, ElfSymbol, LoadSegment, parse_elf
 from observatory.loader.errors import UnsupportedTargetError
 from observatory.loader.memory_model import MemoryModel
@@ -18,12 +26,16 @@ from observatory.loader.vectors import VectorTableCandidate, scan_vector_tables
 
 __all__ = [
     "BinaryProvenance",
+    "CandidateDisassembly",
     "CoreVectorAssessment",
+    "DecodedInstruction",
     "ElfImage",
     "ElfSection",
     "ElfSymbol",
+    "EntryDisassembly",
     "HandlerAssessment",
     "IrqTableAssessment",
+    "IrqDisassembly",
     "LoadSegment",
     "MemoryModel",
     "RawImage",
@@ -31,6 +43,8 @@ __all__ = [
     "UnsupportedTargetError",
     "VectorTableCandidate",
     "hash_binary",
+    "disassemble_candidate",
+    "disassemble_entry",
     "load_bin",
     "parse_elf",
     "scan_vector_tables",
