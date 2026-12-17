@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -11,6 +12,9 @@ from rich.table import Table
 
 from observatory import __version__
 from observatory.doctor import build_environment_manifest, write_environment_manifest
+from observatory.loader import load_bin
+from observatory.loader.provenance import DEFAULT_MAX_BINARY_SIZE
+from observatory.svd.profile import load_target_profile
 
 app = typer.Typer(
     name="observatory",
@@ -90,3 +94,31 @@ def doctor(
 
     if strict and not all(tool.available for tool in report_tools):
         raise typer.Exit(code=1)
+
+
+@app.command("inspect-bin")
+def inspect_bin(
+    binary: Annotated[Path, typer.Argument(help="Raw firmware image.")],
+    profile_path: Annotated[Path, typer.Option("--profile", help="Target profile YAML.")],
+    load_addr: Annotated[
+        str | None, typer.Option("--load-addr", help="Flash load address, such as 0x08004000.")
+    ] = None,
+) -> None:
+    """Report raw image placement and provenance as JSON."""
+    try:
+        address = int(load_addr, 0) if load_addr is not None else None
+        profile = load_target_profile(profile_path)
+        with binary.open("rb") as source:
+            data = source.read(DEFAULT_MAX_BINARY_SIZE + 1)
+        image = load_bin(data, profile, load_addr=address)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Cannot inspect binary: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    segment = image.segments[0]
+    typer.echo(
+        json.dumps(
+            {**image.provenance.model_dump(), "load_address": segment.physical_address},
+            indent=2,
+        )
+    )

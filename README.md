@@ -150,6 +150,10 @@ validated target profile SHA-256, and byte count. It rejects empty images and
 limits input to 64 MiB by default; callers can set `max_size` in bytes.
 `observatory.loader.parse_elf(data)` extracts the entry point, `PT_LOAD`
 byte views, key sections, and available static symbols from ELF32 ARM images.
+`observatory.loader.load_bin(data, profile, load_addr=...)` maps raw bytes to
+profile flash and returns one loadable segment with provenance. The CLI command
+`observatory inspect-bin firmware.bin --profile profiles/stm32f407vg.yaml`
+reports its placement; `--load-addr 0x08004000` overrides the default flash base.
 
 ### Code Quality Checks
 
