@@ -23,6 +23,7 @@ def _profile() -> TargetProfile:
         memory_regions=[
             MemoryRegion(name="flash", base=0x08000000, size=256, permissions="rx", kind="flash"),
             MemoryRegion(name="ram", base=0x20000000, size=256, permissions="rw", kind="ram"),
+            MemoryRegion(name="mmio", base=0x40000000, size=256, permissions="rw", kind="mmio"),
         ],
     )
 
@@ -87,3 +88,42 @@ def test_model_rejects_profile_mismatch_and_elf_facts_on_raw_image() -> None:
             entry_point=0x08000001,
             segments=[],
         )
+
+
+@pytest.mark.parametrize(
+    ("address", "size", "allowed"),
+    [
+        (0x080000FC, 4, True),
+        (0x200000FC, 4, True),
+        (0x080000FC, 5, False),
+        (0x200000FC, 5, False),
+        (0x40000000, 4, False),
+        (0xFFFF_FFFE, 4, False),
+        (0x08000000, 0, False),
+    ],
+)
+def test_executable_segment_must_fit_one_flash_or_ram_region(
+    address: int, size: int, allowed: bool
+) -> None:
+    profile = _profile()
+    segment = LoadSegment(address, address, 0, size, 1, b"")
+    image = ElfImage(entry=0x08000001, segments=(segment,), sections=(), symbols=())
+    provenance = BinaryProvenance(
+        binary_sha256="a" * 64, profile_sha256=profile.profile_sha256, binary_size=64
+    )
+    if allowed:
+        model = MemoryModel.from_elf(image, provenance, profile)
+        assert MemoryModel.model_validate_json(model.model_dump_json()) == model
+    else:
+        with pytest.raises(ValidationError, match="executable segment"):
+            MemoryModel.from_elf(image, provenance, profile)
+
+
+def test_non_executable_segment_does_not_trigger_executable_range_check() -> None:
+    profile = _profile()
+    segment = LoadSegment(0x40000000, 0x40000000, 1, 4, 4, b"x")
+    image = ElfImage(entry=0x08000001, segments=(segment,), sections=(), symbols=())
+    provenance = BinaryProvenance(
+        binary_sha256="a" * 64, profile_sha256=profile.profile_sha256, binary_size=64
+    )
+    assert MemoryModel.from_elf(image, provenance, profile).known_facts.segments[0].flags == 4

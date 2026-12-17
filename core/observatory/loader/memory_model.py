@@ -84,6 +84,23 @@ class KnownFacts(BaseModel):
             self.entry_point is not None or self.sections or self.symbols
         ):
             raise ValueError("raw binary cannot have ELF entry, sections, or symbols")
+        addressable = [
+            region
+            for region in self.target_profile.memory_regions
+            if region.kind in {"flash", "ram"}
+        ]
+        for segment in self.segments:
+            if not segment.flags & 1:  # ELF PF_X
+                continue
+            start = segment.virtual_address
+            end = start + segment.memory_size - 1
+            if segment.memory_size == 0 or not any(
+                region.base <= start and end <= region.end for region in addressable
+            ):
+                raise ValueError(
+                    f"executable segment 0x{start:08X}-0x{end:08X} "
+                    "does not fit a target flash or RAM region"
+                )
         return self
 
 

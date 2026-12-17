@@ -158,6 +158,8 @@ reports its placement; `--load-addr 0x08004000` overrides the default flash base
 records with source data under `known_facts` and scanner guesses under
 `inferred_config`. Segment bytes stay in the parsed image; the model stores
 their addresses, sizes, flags, and SHA-256 digests.
+Executable segments must fit wholly within one flash or RAM region in the
+target profile, using the segment's virtual address and memory size.
 
 ### Code Quality Checks
 
