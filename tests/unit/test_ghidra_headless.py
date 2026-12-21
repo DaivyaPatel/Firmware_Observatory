@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -207,6 +208,28 @@ def test_headless_run_rejects_incomplete_input_pair() -> None:
         worker.run.assert_not_called()
 
 
+def test_headless_run_rejects_image_that_differs_from_model() -> None:
+    with tempfile.TemporaryDirectory(prefix="ghidra-digest-test-", dir=Path.cwd()) as outer:
+        root = Path(outer)
+        install = root / "ghidra"
+        launcher = (
+            install / "support" / ("analyzeHeadless.bat" if os.name == "nt" else "analyzeHeadless")
+        )
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("stub", encoding="utf-8")
+        profile_path = Path.cwd() / "profiles" / "stm32f407vg.yaml"
+        profile = load_target_profile(profile_path)
+        model = MemoryModel.from_raw(load_bin(b"abcd", profile), profile)
+        binary = root / "firmware.bin"
+        binary.write_bytes(b"abce")
+        worker = Mock(spec=WorkerRunner)
+        with pytest.raises(ValueError, match="does not match MemoryModel provenance"):
+            GhidraHeadlessRunner(install, root / "projects", worker=worker).run(
+                binary, memory_model=model, target_profile_path=profile_path
+            )
+        worker.run.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "output", ["SCRIPT ERROR: failed", "Traceback (most recent call last):\nValueError: failed"]
 )
@@ -267,3 +290,47 @@ def test_headless_raw_import_selects_cortex_and_runs_configuration_first() -> No
             ).exit_code
             == 0
         )
+
+
+def test_headless_run_validates_and_copies_cfg_export() -> None:
+    with tempfile.TemporaryDirectory(prefix="ghidra-cfg-test-", dir=Path.cwd()) as outer:
+        root = Path(outer)
+        install = root / "ghidra"
+        launcher = (
+            install / "support" / ("analyzeHeadless.bat" if os.name == "nt" else "analyzeHeadless")
+        )
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("stub", encoding="utf-8")
+        binary = root / "firmware.elf"
+        binary.write_bytes(b"ELF")
+        scripts = root / "scripts"
+        scripts.mkdir()
+        (scripts / "ExportProgramCFG.py").write_text("stub", encoding="utf-8")
+        worker = Mock(spec=WorkerRunner)
+
+        def fake_run(command: list[str], **kwargs: object) -> WorkerResult:
+            marker = command.index("-postScript")
+            assert command[marker + 1] == "ExportProgramCFG.py"
+            output = Path(command[marker + 2])
+            assert output.parent == kwargs["cwd"]
+            assert command[marker + 3 : marker + 5] == [hashlib.sha256(b"ELF").hexdigest(), "none"]
+            output.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1.0",
+                        "program_name": "firmware.elf",
+                        "binary_sha256": hashlib.sha256(b"ELF").hexdigest(),
+                        "ghidra_function_count": 0,
+                        "functions": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return _result().model_copy(update={"stdout": "ProgramCFG exported: 0 functions"})
+
+        worker.run.side_effect = fake_run
+        destination = root / "out" / "ProgramCFG.json"
+        runner = GhidraHeadlessRunner(install, root / "projects", worker=worker, script_dir=scripts)
+        runner.run(binary, configure_analysis=False, cfg_output=destination)
+        assert json.loads(destination.read_text(encoding="utf-8"))["ghidra_function_count"] == 0
+        assert list((root / "projects").iterdir()) == []

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
 from pathlib import Path
 from xml.etree import ElementTree
 
+from pydantic import ValidationError
+
+from observatory.ghidra_bridge.cfg import ProgramCFG
 from observatory.loader import load_bin, rank_vector_tables
 from observatory.loader.memory_model import MemoryModel
 from observatory.svd.profile import TargetProfile, load_target_profile
@@ -127,11 +131,19 @@ class GhidraHeadlessRunner:
         input_script: str = "CheckFirmwareInputs.py",
         configure_analysis: bool = True,
         seed_memory: bool = True,
+        cfg_output: Path | None = None,
     ) -> WorkerResult:
         """Import and analyze one image, then remove its isolated project."""
         image = binary.resolve(strict=True)
         if not image.is_file():
             raise ValueError(f"firmware image is not a file: {image}")
+        with image.open("rb") as source:
+            binary_sha256 = hashlib.file_digest(source, "sha256").hexdigest()
+        if (
+            memory_model is not None
+            and binary_sha256 != memory_model.known_facts.provenance.binary_sha256
+        ):
+            raise ValueError("firmware image does not match MemoryModel provenance")
         if (memory_model is None) != (target_profile_path is None):
             raise ValueError("memory_model and target_profile_path must be supplied together")
         raw_mode = (
@@ -141,6 +153,8 @@ class GhidraHeadlessRunner:
             raise ValueError("raw binary analysis requires a MemoryModel and target profile")
         if configure_analysis and not (self.script_dir / "ConfigureCortexMAnalysis.py").is_file():
             raise FileNotFoundError("Cortex-M analysis configuration script not found")
+        if cfg_output is not None and not (self.script_dir / "ExportProgramCFG.py").is_file():
+            raise FileNotFoundError("ProgramCFG export script not found")
         if (
             seed_memory
             and memory_model is not None
@@ -219,7 +233,7 @@ class GhidraHeadlessRunner:
                         "default",
                     ]
                 )
-            if configure_analysis or memory_model is not None:
+            if configure_analysis or memory_model is not None or cfg_output is not None:
                 command.extend(["-scriptPath", str(self.script_dir)])
             if configure_analysis:
                 command.extend(
@@ -248,7 +262,23 @@ class GhidraHeadlessRunner:
                             str(seed_map_path),
                         ]
                     )
-            if configure_analysis or memory_model is not None:
+            export_path = workdir / "ProgramCFG.json"
+            if cfg_output is not None:
+                profile_sha256 = (
+                    memory_model.known_facts.provenance.profile_sha256
+                    if memory_model is not None
+                    else "none"
+                )
+                command.extend(
+                    [
+                        "-postScript",
+                        "ExportProgramCFG.py",
+                        str(export_path),
+                        binary_sha256,
+                        profile_sha256,
+                    ]
+                )
+            if configure_analysis or memory_model is not None or cfg_output is not None:
                 command.extend(["-scriptlog", str(script_log)])
             result = self.worker.run(command, cwd=workdir, env=env, timeout_s=timeout_s)
             if script_log.is_file():
@@ -279,4 +309,29 @@ class GhidraHeadlessRunner:
                 )
                 if "Firmware memory seeded:" not in result.stdout or expected not in result.stdout:
                     raise HeadlessAnalysisError("Ghidra memory seeding did not complete", result)
+            if cfg_output is not None:
+                if not export_path.is_file() or "ProgramCFG exported:" not in result.stdout:
+                    raise HeadlessAnalysisError("Ghidra CFG export did not complete", result)
+                try:
+                    cfg = ProgramCFG.model_validate_json(export_path.read_text(encoding="utf-8"))
+                except ValidationError as exc:
+                    raise HeadlessAnalysisError(
+                        f"invalid Ghidra CFG export: {exc}", result
+                    ) from exc
+                destination = cfg_output.resolve()
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    prefix=".program-cfg-",
+                    suffix=".tmp",
+                    dir=destination.parent,
+                    delete=False,
+                ) as output:
+                    staging = Path(output.name)
+                    output.write(cfg.model_dump_json(indent=2))
+                try:
+                    os.replace(staging, destination)
+                finally:
+                    staging.unlink(missing_ok=True)
             return result

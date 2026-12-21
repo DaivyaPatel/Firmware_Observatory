@@ -214,6 +214,10 @@ is read/write, and device windows are read/write and volatile. It ranks raw
 vector tables, types their pointers, sets Thumb context, creates handler
 functions, and labels core and IRQ entries. The SVD bounds device mapping so
 large bus apertures do not slow Ghidra analysis.
+Pass `cfg_output=Path("ProgramCFG.json")` to export analyzed functions, basic
+blocks, typed control-flow edges, normalized mnemonics, scalar constants, and
+string references. The runner validates the versioned `ProgramCFG` schema,
+input hashes, and Ghidra function count before writing the artifact.
 
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
