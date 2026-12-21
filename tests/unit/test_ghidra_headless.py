@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -10,7 +11,9 @@ from unittest.mock import Mock
 import pytest
 
 from observatory.ghidra_bridge import GhidraHeadlessRunner, HeadlessAnalysisError
+from observatory.ghidra_bridge.headless import _seed_map
 from observatory.loader import MemoryModel, load_bin
+from observatory.loader.memory_model import VectorTableHypothesis
 from observatory.svd.profile import load_target_profile
 from observatory.worker import WorkerResult, WorkerRunner
 
@@ -18,6 +21,26 @@ from observatory.worker import WorkerResult, WorkerRunner
 def _result(*, exit_code: int | None = 0, timed_out: bool = False) -> WorkerResult:
     return WorkerResult(
         command=["analyzeHeadless"], exit_code=exit_code, timed_out=timed_out, duration_s=0.2
+    )
+
+
+def test_seed_map_uses_svd_register_windows_and_scs() -> None:
+    profile_path = Path.cwd() / "profiles" / "stm32f407vg.yaml"
+    profile = load_target_profile(profile_path)
+    irq_limit, regions = _seed_map(profile, profile_path.parent / profile.svd_path)
+    assert irq_limit == 90
+    assert any(region["name"] == "cortex_m_scs" for region in regions)
+    assert any(region["kind"] == "flash" for region in regions)
+    assert any(region["kind"] == "ram" for region in regions)
+    assert all(
+        region["permissions"] == ("rx" if region["kind"] == "flash" else "rw") for region in regions
+    )
+    mmio = [region for region in regions if region["kind"] == "mmio"]
+    assert mmio
+    assert sum(int(region["size"]) for region in mmio) < 1_000_000
+    assert any(
+        int(region["base"]) <= 0x40004400 < int(region["base"]) + int(region["size"])
+        for region in mmio
     )
 
 
@@ -117,9 +140,16 @@ def test_headless_run_passes_model_and_profile_to_pre_script() -> None:
         )
         profile = load_target_profile(profile_path)
         model = MemoryModel.from_raw(load_bin(b"abcd", profile), profile)
+        model.inferred_config.vector_hypotheses = [
+            VectorTableHypothesis(address=0x08000000, score=0.5, explanation="test vector")
+        ]
+        (root / "test.svd").write_text(
+            "<device><interrupt><value>7</value></interrupt></device>", encoding="utf-8"
+        )
         scripts = root / "scripts"
         scripts.mkdir()
         (scripts / "CheckFirmwareInputs.py").write_text("stub", encoding="utf-8")
+        (scripts / "InitFirmwareMemory.py").write_text("stub", encoding="utf-8")
         worker = Mock(spec=WorkerRunner)
         model_paths: list[Path] = []
 
@@ -132,7 +162,18 @@ def test_headless_run_passes_model_and_profile_to_pre_script() -> None:
             assert MemoryModel.model_validate_json(model_path.read_text(encoding="utf-8")) == model
             assert command[marker + 3] == str(profile_path)
             assert command[command.index("-scriptPath") + 1] == str(scripts)
-            return _result()
+            seed = command.index("InitFirmwareMemory.py")
+            assert command[seed + 1 : seed + 3] == [str(model_path), "8"]
+            seed_map = Path(command[seed + 3])
+            assert seed_map.is_relative_to(Path(str(kwargs["cwd"])))
+            assert isinstance(json.loads(seed_map.read_text(encoding="utf-8")), list)
+            assert seed > marker
+            return _result().model_copy(
+                update={
+                    "stdout": "Firmware memory seeded: 2 new blocks\n"
+                    "Firmware vectors seeded: 1 IRQ entry"
+                }
+            )
 
         worker.run.side_effect = fake_run
         runner = GhidraHeadlessRunner(install, root / "projects", worker=worker, script_dir=scripts)
@@ -166,7 +207,10 @@ def test_headless_run_rejects_incomplete_input_pair() -> None:
         worker.run.assert_not_called()
 
 
-def test_headless_run_reports_script_error_even_when_ghidra_exits_zero() -> None:
+@pytest.mark.parametrize(
+    "output", ["SCRIPT ERROR: failed", "Traceback (most recent call last):\nValueError: failed"]
+)
+def test_headless_run_reports_script_error_even_when_ghidra_exits_zero(output: str) -> None:
     with tempfile.TemporaryDirectory(prefix="ghidra-script-test-", dir=Path.cwd()) as outer:
         root = Path(outer)
         install = root / "ghidra"
@@ -178,7 +222,7 @@ def test_headless_run_reports_script_error_even_when_ghidra_exits_zero() -> None
         binary = root / "firmware.elf"
         binary.write_bytes(b"ELF")
         worker = Mock(spec=WorkerRunner)
-        worker.run.return_value = _result().model_copy(update={"stdout": "SCRIPT ERROR: failed"})
+        worker.run.return_value = _result().model_copy(update={"stderr": output})
         with pytest.raises(HeadlessAnalysisError, match="script failed"):
             GhidraHeadlessRunner(install, root / "projects", worker=worker).run(
                 binary, configure_analysis=False
@@ -218,5 +262,8 @@ def test_headless_raw_import_selects_cortex_and_runs_configuration_first() -> No
         worker.run.side_effect = fake_run
         runner = GhidraHeadlessRunner(install, root / "projects", worker=worker, script_dir=scripts)
         assert (
-            runner.run(binary, memory_model=model, target_profile_path=profile_path).exit_code == 0
+            runner.run(
+                binary, memory_model=model, target_profile_path=profile_path, seed_memory=False
+            ).exit_code
+            == 0
         )

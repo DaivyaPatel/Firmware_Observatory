@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
+from observatory.loader import load_bin, rank_vector_tables
 from observatory.loader.memory_model import MemoryModel
-from observatory.svd.profile import load_target_profile
+from observatory.svd.profile import TargetProfile, load_target_profile
 from observatory.worker import WorkerResult, WorkerRunner
 
 
@@ -17,6 +20,81 @@ class HeadlessAnalysisError(RuntimeError):
     def __init__(self, message: str, result: WorkerResult) -> None:
         super().__init__(message)
         self.result = result
+
+
+def _seed_map(profile: TargetProfile, svd_path: Path) -> tuple[int, list[dict[str, object]]]:
+    """Map real peripheral register windows instead of broad bus apertures."""
+    root = ElementTree.parse(svd_path).getroot()
+    values = [
+        int(node.text, 0) for node in root.findall(".//interrupt/value") if node.text is not None
+    ]
+    irq_limit = min(max(values) + 1, 496) if values else 32
+    regions: list[dict[str, object]] = []
+    for region in profile.memory_regions:
+        if region.kind in {"flash", "ram"}:
+            item = region.model_dump()
+            item["permissions"] = "rx" if region.kind == "flash" else "rw"
+            regions.append(item)
+    windows: list[tuple[int, int]] = []
+    peripherals = {
+        peripheral.findtext("name"): peripheral for peripheral in root.findall(".//peripheral")
+    }
+    for peripheral in root.findall(".//peripheral"):
+        base_node = peripheral.find("baseAddress")
+        if base_node is None or base_node.text is None:
+            continue
+        base = int(base_node.text, 0)
+        block_source = peripheral
+        visited: set[str] = set()
+        while not block_source.findall("addressBlock") and "derivedFrom" in block_source.attrib:
+            parent_name = block_source.attrib["derivedFrom"]
+            if parent_name in visited or parent_name not in peripherals:
+                raise ValueError(f"unresolvable SVD peripheral inheritance: {parent_name}")
+            visited.add(parent_name)
+            block_source = peripherals[parent_name]
+        for block in block_source.findall("addressBlock"):
+            offset = block.findtext("offset")
+            size = block.findtext("size")
+            if offset is None or size is None:
+                continue
+            start = base + int(offset, 0)
+            end = start + int(size, 0) - 1
+            if any(
+                region.kind == "mmio" and region.base <= start <= end <= region.end
+                for region in profile.memory_regions
+            ):
+                windows.append((start, end))
+    merged: list[list[int]] = []
+    for start, end in sorted(windows):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    if any(region.kind == "mmio" for region in profile.memory_regions) and not merged:
+        raise ValueError("SVD has no register windows inside profile MMIO regions")
+    regions.extend(
+        {
+            "name": f"mmio_{start:08x}",
+            "base": start,
+            "size": end - start + 1,
+            "permissions": "rw",
+            "kind": "mmio",
+        }
+        for start, end in merged
+    )
+    if any(
+        region.kind == "system" and region.contains(0xE000E000) for region in profile.memory_regions
+    ):
+        regions.append(
+            {
+                "name": "cortex_m_scs",
+                "base": 0xE000E000,
+                "size": 0x1000,
+                "permissions": "rw",
+                "kind": "system",
+            }
+        )
+    return irq_limit, regions
 
 
 class GhidraHeadlessRunner:
@@ -48,6 +126,7 @@ class GhidraHeadlessRunner:
         target_profile_path: Path | None = None,
         input_script: str = "CheckFirmwareInputs.py",
         configure_analysis: bool = True,
+        seed_memory: bool = True,
     ) -> WorkerResult:
         """Import and analyze one image, then remove its isolated project."""
         image = binary.resolve(strict=True)
@@ -62,7 +141,14 @@ class GhidraHeadlessRunner:
             raise ValueError("raw binary analysis requires a MemoryModel and target profile")
         if configure_analysis and not (self.script_dir / "ConfigureCortexMAnalysis.py").is_file():
             raise FileNotFoundError("Cortex-M analysis configuration script not found")
+        if (
+            seed_memory
+            and memory_model is not None
+            and not (self.script_dir / "InitFirmwareMemory.py").is_file()
+        ):
+            raise FileNotFoundError("firmware memory seeding script not found")
         profile_path = None
+        profile: TargetProfile | None = None
         if target_profile_path is not None and memory_model is not None:
             profile_path = target_profile_path.resolve(strict=True)
             profile = load_target_profile(profile_path)
@@ -75,6 +161,26 @@ class GhidraHeadlessRunner:
             if not (self.script_dir / input_script).is_file():
                 raise FileNotFoundError(
                     f"Ghidra input script not found: {self.script_dir / input_script}"
+                )
+        irq_limit = 32
+        seed_regions: list[dict[str, object]] = []
+        if seed_memory and memory_model is not None and profile is not None:
+            svd_path = profile_path.parent / profile.svd_path if profile_path else None
+            if svd_path is not None:
+                irq_limit, seed_regions = _seed_map(profile, svd_path)
+            if raw_mode and not memory_model.inferred_config.vector_hypotheses:
+                raw = load_bin(
+                    image.read_bytes(),
+                    profile,
+                    load_addr=memory_model.known_facts.segments[0].virtual_address,
+                )
+                hypotheses = rank_vector_tables(raw.segments, profile, irq_count=irq_limit)
+                memory_model = memory_model.model_copy(
+                    update={
+                        "inferred_config": memory_model.inferred_config.model_copy(
+                            update={"vector_hypotheses": hypotheses}
+                        )
+                    }
                 )
         self.project_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(
@@ -130,6 +236,18 @@ class GhidraHeadlessRunner:
                         str(profile_path),
                     ]
                 )
+                if seed_memory:
+                    seed_map_path = workdir / "seed_map.json"
+                    seed_map_path.write_text(json.dumps(seed_regions), encoding="utf-8")
+                    command.extend(
+                        [
+                            "-preScript",
+                            "InitFirmwareMemory.py",
+                            str(model_path),
+                            str(irq_limit),
+                            str(seed_map_path),
+                        ]
+                    )
             if configure_analysis or memory_model is not None:
                 command.extend(["-scriptlog", str(script_log)])
             result = self.worker.run(command, cwd=workdir, env=env, timeout_s=timeout_s)
@@ -145,8 +263,20 @@ class GhidraHeadlessRunner:
                 raise HeadlessAnalysisError(
                     f"Ghidra analysis failed with exit code {result.exit_code}: {detail}", result
                 )
-            if "SCRIPT ERROR:" in result.stdout or "SCRIPT ERROR:" in result.stderr:
+            if (
+                "SCRIPT ERROR:" in result.stdout
+                or "SCRIPT ERROR:" in result.stderr
+                or "Traceback (most recent call last):" in result.stderr
+            ):
                 raise HeadlessAnalysisError(
                     "Ghidra pre-analysis script failed; inspect worker output", result
                 )
+            if seed_memory and memory_model is not None:
+                expected = (
+                    "Firmware vectors seeded:"
+                    if memory_model.inferred_config.vector_hypotheses
+                    else "Firmware vectors skipped:"
+                )
+                if "Firmware memory seeded:" not in result.stdout or expected not in result.stdout:
+                    raise HeadlessAnalysisError("Ghidra memory seeding did not complete", result)
             return result

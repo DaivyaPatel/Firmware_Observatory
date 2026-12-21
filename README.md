@@ -208,6 +208,12 @@ Raw `.bin` imports select the Cortex-M language and flash load address from the
 memory model. A pre-analysis script enables the Aggressive Instruction Finder
 for raw images, keeps it disabled for ELF imports, and verifies the ARM entry
 point and execute-flag analysis options. Each run removes its temporary project.
+With a memory model, the runner seeds flash, RAM, SVD register windows, and the
+Cortex-M System Control Space before auto-analysis. Flash is read/execute, RAM
+is read/write, and device windows are read/write and volatile. It ranks raw
+vector tables, types their pointers, sets Thumb context, creates handler
+functions, and labels core and IRQ entries. The SVD bounds device mapping so
+large bus apertures do not slow Ghidra analysis.
 
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
