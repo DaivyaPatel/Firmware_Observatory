@@ -18,6 +18,7 @@ from observatory.loader.elf import ElfImage, ElfSection, ElfSymbol, LoadSegment,
 from observatory.loader.errors import UnsupportedTargetError
 from observatory.loader.memory_model import MemoryModel
 from observatory.loader.provenance import BinaryProvenance, hash_binary
+from observatory.loader.ranking import rank_vector_tables
 from observatory.loader.raw import RawImage, load_bin
 from observatory.loader.vector_scoring import (
     CoreVectorAssessment,
@@ -57,6 +58,7 @@ __all__ = [
     "disassemble_entry",
     "load_bin",
     "parse_elf",
+    "rank_vector_tables",
     "scan_vector_tables",
     "score_core_vectors",
     "score_initial_sp",

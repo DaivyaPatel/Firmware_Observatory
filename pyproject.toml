@@ -46,6 +46,9 @@ observatory = "observatory.cli:app"
 where = ["core"]
 include = ["observatory*"]
 
+[tool.setuptools.package-data]
+"observatory.ghidra_bridge" = ["scripts/*.java", "scripts/*.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["core"]

@@ -178,6 +178,9 @@ mode to decode up to 24 instructions at Reset and the first three distinct IRQ
 targets by default. The instruction count can be set from 16 to 32.
 `assess_candidate_sanity(...)` penalizes undefined entry instructions, zero
 padding, and ASCII-like entry bytes before candidates are ranked.
+`rank_vector_tables(segments, profile, irq_count=...)` returns hypotheses in
+score order with a per-heuristic breakdown and readable evidence. Low
+disassembly sanity directly reduces the final score.
 
 ### Code Quality Checks
 
@@ -193,6 +196,18 @@ Optional pre-commit hooks are configured in `.pre-commit-config.yaml`.
 ### Ghidra Extension (`ghidra_ext/`)
 
 The static P-Code analysis extension targets **Java 17+** and **Ghidra 11.3.1** (pinned in `ghidra_ext/gradle.properties`), compiling against Ghidra's `Utility`, `Generic`, `Project`, `SoftwareModeling`, `Decompiler`, and `Base` JARs, with JUnit 5 for unit testing.
+
+`GhidraHeadlessRunner(ghidra_install_dir, project_root).run(binary, timeout_s=...)`
+imports a firmware image in a disposable project beneath `project_root`, using
+`WorkerRunner` for the deadline and process-tree cleanup. It returns captured
+tool output and removes the project on success, failure, or timeout.
+Pass `memory_model` and `target_profile_path` together to write the model JSON
+inside that project and hand both absolute paths to a pre-analysis script.
+Ghidra script errors are reported even if the process exits with code 0.
+Raw `.bin` imports select the Cortex-M language and flash load address from the
+memory model. A pre-analysis script enables the Aggressive Instruction Finder
+for raw images, keeps it disabled for ELF imports, and verifies the ARM entry
+point and execute-flag analysis options. Each run removes its temporary project.
 
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 

@@ -132,7 +132,14 @@ class VectorTableHypothesis(BaseModel):
 
     address: int = Field(ge=0, le=0xFFFF_FFFF)
     score: float = Field(ge=0, le=1)
+    score_breakdown: dict[str, float] = Field(default_factory=dict)
     explanation: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_breakdown(self) -> Self:
+        if any(not 0 <= value <= 1 for value in self.score_breakdown.values()):
+            raise ValueError("score_breakdown values must be between 0 and 1")
+        return self
 
 
 class InferredConfig(BaseModel):
