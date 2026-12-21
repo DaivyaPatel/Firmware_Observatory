@@ -28,6 +28,7 @@ class MemoryOperation(_Record):
     space_id: int
     width: int = Field(gt=0)
     address: AddressVarnode
+    resolved_address: Address | None = None
 
 
 class FunctionPcode(_Record):
@@ -35,6 +36,7 @@ class FunctionPcode(_Record):
     source: Literal["high", "raw"]
     fallback_reason: str | None = Field(min_length=1)
     operations: list[MemoryOperation]
+    resolved_raw: list[MemoryOperation] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_source(self) -> Self:
@@ -44,7 +46,7 @@ class FunctionPcode(_Record):
 
 
 class ProgramPcode(_Record):
-    schema_version: Literal["1.0"]
+    schema_version: Literal["1.0", "1.1"]
     binary_sha256: Digest
     profile_sha256: Digest | None
     timeout_s: int = Field(gt=0)

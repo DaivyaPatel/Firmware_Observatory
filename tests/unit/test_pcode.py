@@ -16,6 +16,8 @@ from observatory.ghidra_bridge import ProgramPcode
 def _op(opcode: int) -> Mock:
     op = Mock()
     op.getOpcode.return_value = opcode
+    op.getInputs.return_value = []
+    op.getOutput.return_value = None
     seq = op.getSeqnum.return_value
     seq.getTarget.return_value.getOffset.return_value = 0x8000100
     seq.getTime.return_value = 3
@@ -25,6 +27,8 @@ def _op(opcode: int) -> Mock:
     pointer.getOffset.return_value = 12
     pointer.getSize.return_value = 4
     pointer.getUniqueId.return_value = 7
+    pointer.isConstant.return_value = False
+    pointer.isAddress.return_value = False
     value.getSize.return_value = 2
     op.getInput.side_effect = [space, pointer, value].__getitem__
     op.getOutput.return_value = value
@@ -42,6 +46,8 @@ def test_fallback_is_local_to_failed_function(failure: str) -> None:
     manager.getFunctions.return_value = functions
     manager.getFunctionCount.return_value = 2
     instruction = Mock()
+    instruction.getFlowType.return_value.isJump.return_value = False
+    instruction.getAddress.return_value.getOffset.return_value = 0x8000100
     instruction.getPcode.return_value = [_op(0), _op(3)]
     program.getListing.return_value.getInstructions.return_value = [instruction]
     api = Mock()
@@ -61,12 +67,17 @@ def test_fallback_is_local_to_failed_function(failure: str) -> None:
         "ghidra.program.model.pcode": Mock(PcodeOp=Mock(LOAD=2, STORE=3)),
         "java.lang": Mock(Exception=Exception),
     }
+    source = Mock()
+    source.getParentFile.return_value.getAbsolutePath.return_value = str(
+        Path("core/observatory/ghidra_bridge/scripts").resolve()
+    )
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder, patch.dict(sys.modules, modules):
         output = Path(folder) / "ProgramPcode.json"
         runpy.run_path(
             "core/observatory/ghidra_bridge/scripts/ExportPcode.py",
             init_globals={
                 "currentProgram": program,
+                "getSourceFile": lambda: source,
                 "monitor": Mock(),
                 "println": Mock(),
                 "getScriptArgs": lambda: [str(output), "5", "none"],

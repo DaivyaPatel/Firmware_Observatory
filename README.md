@@ -227,6 +227,13 @@ reason and uses raw instruction P-Code for that function. Decompilation can
 simplify memory accesses, so counts differ between the two representations.
 When both exports are requested, their function entries must match.
 
+P-Code schema 1.1 adds `resolved_address` (null when unknown). A forward
+worklist tracks constants within each function, including Thumb split
+immediates and literal words in initialized, read-only, nonvolatile memory.
+Each function's `resolved_raw` lists direct accesses from instruction P-Code
+even when decompilation removed the original operation. Treat it as a separate
+view of the same code to avoid counting accesses twice.
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash
