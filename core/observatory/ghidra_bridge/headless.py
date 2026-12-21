@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 from pydantic import ValidationError
 
 from observatory.ghidra_bridge.cfg import ProgramCFG
+from observatory.ghidra_bridge.pcode import ProgramPcode
 from observatory.loader import load_bin, rank_vector_tables
 from observatory.loader.memory_model import MemoryModel
 from observatory.svd.profile import TargetProfile, load_target_profile
@@ -132,11 +133,24 @@ class GhidraHeadlessRunner:
         configure_analysis: bool = True,
         seed_memory: bool = True,
         cfg_output: Path | None = None,
+        pcode_output: Path | None = None,
+        decompile_timeout_s: int = 30,
     ) -> WorkerResult:
         """Import and analyze one image, then remove its isolated project."""
         image = binary.resolve(strict=True)
         if not image.is_file():
             raise ValueError(f"firmware image is not a file: {image}")
+        if type(decompile_timeout_s) is not int or not 1 <= decompile_timeout_s <= 2_147_483:
+            raise ValueError("decompile_timeout_s must be positive and fit Java milliseconds")
+        if pcode_output is not None and not (self.script_dir / "ExportPcode.py").is_file():
+            raise FileNotFoundError("P-Code export script not found")
+        outputs = [path.resolve() for path in (cfg_output, pcode_output) if path is not None]
+        if (
+            len(outputs) != len(set(outputs))
+            or image in outputs
+            or (target_profile_path and target_profile_path.resolve() in outputs)
+        ):
+            raise ValueError("export paths must be distinct from each other and inputs")
         with image.open("rb") as source:
             binary_sha256 = hashlib.file_digest(source, "sha256").hexdigest()
         if (
@@ -233,7 +247,7 @@ class GhidraHeadlessRunner:
                         "default",
                     ]
                 )
-            if configure_analysis or memory_model is not None or cfg_output is not None:
+            if configure_analysis or memory_model is not None or outputs:
                 command.extend(["-scriptPath", str(self.script_dir)])
             if configure_analysis:
                 command.extend(
@@ -262,23 +276,35 @@ class GhidraHeadlessRunner:
                             str(seed_map_path),
                         ]
                     )
-            export_path = workdir / "ProgramCFG.json"
+            profile_hash = (
+                memory_model.known_facts.provenance.profile_sha256 if memory_model else None
+            )
+            exports: list[tuple[Path, Path, type[ProgramCFG] | type[ProgramPcode], str]] = []
             if cfg_output is not None:
-                profile_sha256 = (
-                    memory_model.known_facts.provenance.profile_sha256
-                    if memory_model is not None
-                    else "none"
-                )
+                path = workdir / "ProgramCFG.json"
                 command.extend(
                     [
                         "-postScript",
                         "ExportProgramCFG.py",
-                        str(export_path),
+                        str(path),
                         binary_sha256,
-                        profile_sha256,
+                        profile_hash or "none",
                     ]
                 )
-            if configure_analysis or memory_model is not None or cfg_output is not None:
+                exports.append((path, cfg_output, ProgramCFG, "ProgramCFG"))
+            if pcode_output is not None:
+                path = workdir / "ProgramPcode.json"
+                command.extend(
+                    [
+                        "-postScript",
+                        "ExportPcode.py",
+                        str(path),
+                        str(decompile_timeout_s),
+                        profile_hash or "none",
+                    ]
+                )
+                exports.append((path, pcode_output, ProgramPcode, "P-Code"))
+            if configure_analysis or memory_model is not None or outputs:
                 command.extend(["-scriptlog", str(script_log)])
             result = self.worker.run(command, cwd=workdir, env=env, timeout_s=timeout_s)
             if script_log.is_file():
@@ -298,9 +324,7 @@ class GhidraHeadlessRunner:
                 or "SCRIPT ERROR:" in result.stderr
                 or "Traceback (most recent call last):" in result.stderr
             ):
-                raise HeadlessAnalysisError(
-                    "Ghidra pre-analysis script failed; inspect worker output", result
-                )
+                raise HeadlessAnalysisError("Ghidra script failed; inspect worker output", result)
             if seed_memory and memory_model is not None:
                 expected = (
                     "Firmware vectors seeded:"
@@ -309,29 +333,32 @@ class GhidraHeadlessRunner:
                 )
                 if "Firmware memory seeded:" not in result.stdout or expected not in result.stdout:
                     raise HeadlessAnalysisError("Ghidra memory seeding did not complete", result)
-            if cfg_output is not None:
-                if not export_path.is_file() or "ProgramCFG exported:" not in result.stdout:
-                    raise HeadlessAnalysisError("Ghidra CFG export did not complete", result)
+            validated: list[tuple[Path, ProgramCFG | ProgramPcode]] = []
+            for path, destination, schema, label in exports:
+                if not path.is_file() or f"{label} exported:" not in result.stdout:
+                    raise HeadlessAnalysisError(f"Ghidra {label} export did not complete", result)
                 try:
-                    cfg = ProgramCFG.model_validate_json(export_path.read_text(encoding="utf-8"))
+                    artifact = schema.model_validate_json(path.read_bytes())
                 except ValidationError as exc:
                     raise HeadlessAnalysisError(
-                        f"invalid Ghidra CFG export: {exc}", result
+                        f"invalid Ghidra {label} export: {exc}", result
                     ) from exc
-                destination = cfg_output.resolve()
+                if (
+                    artifact.binary_sha256 != binary_sha256
+                    or artifact.profile_sha256 != profile_hash
+                ):
+                    raise HeadlessAnalysisError(f"{label} input digest mismatch", result)
+                if validated and {f.entry for f in artifact.functions} != {
+                    f.entry for f in validated[0][1].functions
+                }:
+                    raise HeadlessAnalysisError(
+                        "Ghidra exports disagree on function entries", result
+                    )
+                validated.append((destination.resolve(), artifact))
+            for destination, artifact in validated:
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                with tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    prefix=".program-cfg-",
-                    suffix=".tmp",
-                    dir=destination.parent,
-                    delete=False,
-                ) as output:
-                    staging = Path(output.name)
-                    output.write(cfg.model_dump_json(indent=2))
-                try:
-                    os.replace(staging, destination)
-                finally:
-                    staging.unlink(missing_ok=True)
+                with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
+                    staged = Path(staging) / "artifact.json"
+                    staged.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
+                    os.replace(staged, destination)
             return result

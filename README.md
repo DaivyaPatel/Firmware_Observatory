@@ -219,6 +219,14 @@ blocks, typed control-flow edges, normalized mnemonics, scalar constants, and
 string references. The runner validates the versioned `ProgramCFG` schema,
 input hashes, and Ghidra function count before writing the artifact.
 
+Pass `pcode_output=Path("ProgramPcode.json")` to export Ghidra `LOAD` and
+`STORE` operations with instruction addresses, access widths and address
+varnodes. Each function uses high P-Code unless decompilation fails or exceeds
+`decompile_timeout_s` (default 30 seconds). The export records the fallback
+reason and uses raw instruction P-Code for that function. Decompilation can
+simplify memory accesses, so counts differ between the two representations.
+When both exports are requested, their function entries must match.
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash
