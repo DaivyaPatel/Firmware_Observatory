@@ -126,3 +126,51 @@ def test_watchdog_reload_and_loop_caller(index):
     assert detect_setup(graph(), hardware(w), index)[0].kind == "WATCHDOG_START"
     w.reaching_vectors = ["TIM2_IRQHandler"]
     assert detect_setup(graph(), hardware(w), index)[0].kind == "WATCHDOG_SERVICE"
+
+
+def test_interrupt_pair_and_ram_value_flow():
+    from hashlib import sha256
+
+    from observatory.driver_analysis.ingestion import detect_input
+    from observatory.ghidra_bridge.cfg import BasicBlockRecord
+    from observatory.svd.profile import load_target_profile
+
+    prof = load_target_profile(Path("profiles/stm32f407vg.yaml"))
+    cfg = graph()
+    image = bytes(20) + bytes.fromhex("0868 4b68 40f20002 c2f20002 1370 7047")
+    cfg.functions[0].blocks = [
+        BasicBlockRecord.model_validate(
+            dict(
+                start=20,
+                end=35,
+                instructions=[
+                    dict(address=i, mnemonic=m)
+                    for i, m in zip(
+                        [20, 22, 24, 28, 32, 34],
+                        ["ldr", "ldr", "movw", "movt", "strb", "bx"],
+                        strict=True,
+                    )
+                ],
+            )
+        )
+    ]
+    status = access(20, 0x40004400, "USART2", "SR", 0)
+    data = access(22, 0x40004404, "USART2", "DR", 0)
+    for a in (status, data):
+        a.access_type = "READ"
+        a.store_source = None
+        a.modified_mask = None
+        a.isr_reachable = True
+        a.reaching_vectors = ["USART2_IRQHandler"]
+    status.bitfields_tested = ["RXNE"]
+    hw = hardware(status, data)
+    cfg.binary_sha256 = hw.binary_sha256 = sha256(image).hexdigest()
+    cfg.profile_sha256 = hw.profile_sha256 = prof.profile_sha256
+    pair, ingest = detect_input(cfg, hw, image, prof, load_address=0)
+    assert pair.kind == "INTERRUPT_INPUT" and ingest.stores == (32,)
+    # Store r0 (status) instead of r3 (received byte).
+    image = image[:32] + bytes.fromhex("1070 7047")
+    cfg.binary_sha256 = hw.binary_sha256 = sha256(image).hexdigest()
+    assert detect_input(cfg, hw, image, prof, load_address=0) == [pair]
+    data.isr_reachable = False
+    assert not detect_input(cfg, hw, image, prof, load_address=0)
