@@ -256,6 +256,13 @@ conditional branches whose condition depends on the read within the function.
 These are static dependencies. Arithmetic and control-flow joins can include
 bits from multiple possible paths.
 
+Schema 1.5 adds `store_source` to peripheral writes. `CONST_WRITE` records
+the value. `RMW_SET_BITS` and `RMW_CLEAR_BITS` record the changed bit mask
+and the source load's instruction and P-Code sequence. Both require a read
+of the same register at the same width. Mixed updates and uncertain sources
+use `DYNAMIC_WRITE`. These masks describe the written expression, independent
+of the peripheral's hardware write semantics.
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash

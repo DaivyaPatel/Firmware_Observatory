@@ -148,5 +148,6 @@ def classify(functions, graph, regions):
                     record.get("mmio_candidates") or record.get("call_contexts")
                 ):
                     record.pop("load_slice", None)
+                    record.pop("store_source", None)
                 if kind:
                     record.pop("expression", None)

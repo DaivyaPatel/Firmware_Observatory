@@ -62,6 +62,7 @@ def transform(name, index, bits, constant, width):
 class SliceGraph:
     def __init__(self):
         self.users = defaultdict(set)
+        self.unknown_inputs = set()
         self.ops = {}
 
     def add(self, op, constants):
@@ -156,7 +157,10 @@ def raw_graph(instructions, entry, flow):
                     slot = storage(node)
                     args.append(constants.get(slot))
                     for source in state.get(slot, ()):
-                        graph.users[source].add((key(op), index))
+                        if source is None:
+                            graph.unknown_inputs.add((key(op), index))
+                        else:
+                            graph.users[source].add((key(op), index))
             graph.add(op, args)
             if name in ("CALL", "CALLIND", "CALLOTHER"):
                 state.clear()
@@ -178,11 +182,18 @@ def raw_graph(instructions, entry, flow):
         for dest in successors:
             if dest not in instructions:
                 continue
-            changed = dest not in incoming
+            first = dest not in incoming
+            changed = first
             target = incoming.setdefault(dest, {})
-            for slot, sources in state.items():
-                if slot[0] == "register" and not sources.issubset(target.get(slot, ())):
-                    target[slot] = sources.union(target.get(slot, ()))
+            # A missing register on one path prevents a definite write classification.
+            for slot in set(state).union(target):
+                if slot[0] != "register":
+                    continue
+                sources = state.get(slot, frozenset([None]))
+                prior = target.get(slot, () if first else (None,))
+                merged = sources.union(prior)
+                if merged != target.get(slot):
+                    target[slot] = merged
                     changed = True
             if changed:
                 queue.append(dest)

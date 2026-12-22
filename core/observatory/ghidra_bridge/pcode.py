@@ -53,6 +53,25 @@ class LoadSlice(_Record):
         return self
 
 
+class ConstantWrite(_Record):
+    kind: Literal["CONST_WRITE"]
+    value: int = Field(ge=0)
+
+
+class BitWrite(_Record):
+    kind: Literal["RMW_SET_BITS", "RMW_CLEAR_BITS"]
+    mask: int = Field(gt=0)
+    load_instruction: Address
+    load_sequence: int
+
+
+class DynamicWrite(_Record):
+    kind: Literal["DYNAMIC_WRITE"]
+
+
+StoreSource = Annotated[ConstantWrite | BitWrite | DynamicWrite, Field(discriminator="kind")]
+
+
 class MemoryOperation(_Record):
     opcode: Literal["LOAD", "STORE"]
     instruction: Address
@@ -67,9 +86,23 @@ class MemoryOperation(_Record):
     classification: Literal["FLASH", "RAM", "MMIO", "SYSTEM", "UNRESOLVED_MMIO"] | None = None
     expression: str | None = Field(default=None, min_length=1)
     load_slice: LoadSlice | None = None
+    store_source: StoreSource | None = None
 
     @model_validator(mode="after")
     def _check_candidates(self) -> Self:
+        if self.store_source is not None:
+            if self.opcode != "STORE":
+                raise ValueError("only stores may carry a write source")
+            if (
+                isinstance(self.store_source, BitWrite)
+                and self.store_source.mask.bit_length() > self.width * 8
+            ):
+                raise ValueError("write mask exceeds store width")
+            if (
+                isinstance(self.store_source, ConstantWrite)
+                and self.store_source.value.bit_length() > self.width * 8
+            ):
+                raise ValueError("constant exceeds store width")
         if self.load_slice is not None:
             if self.opcode != "LOAD":
                 raise ValueError("only loads may carry a forward slice")
@@ -103,7 +136,7 @@ class FunctionPcode(_Record):
 
 
 class ProgramPcode(_Record):
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"]
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
     binary_sha256: Digest
     profile_sha256: Digest | None
     timeout_s: int = Field(gt=0)
@@ -112,7 +145,7 @@ class ProgramPcode(_Record):
 
     @model_validator(mode="after")
     def _check_coverage(self) -> Self:
-        if self.schema_version in ("1.3", "1.4"):
+        if self.schema_version in ("1.3", "1.4", "1.5"):
             for function in self.functions:
                 for group in (
                     function.operations,
@@ -122,7 +155,14 @@ class ProgramPcode(_Record):
                 ):
                     if any(op.classification is None for op in group):
                         raise ValueError("missing memory access classification")
-                    if self.schema_version == "1.4" and any(
+                    if self.schema_version == "1.5" and any(
+                        op.opcode == "STORE"
+                        and op.classification == "MMIO"
+                        and op.store_source is None
+                        for op in group
+                    ):
+                        raise ValueError("missing MMIO store source")
+                    if self.schema_version in ("1.4", "1.5") and any(
                         op.opcode == "LOAD"
                         and op.classification == "MMIO"
                         and op.load_slice is None

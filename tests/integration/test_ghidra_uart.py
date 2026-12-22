@@ -8,24 +8,19 @@ from pathlib import Path
 import pytest
 
 from observatory.ghidra_bridge import GhidraHeadlessRunner, ProgramPcode
+from observatory.ghidra_bridge.pcode import FunctionPcode
 from observatory.loader import MemoryModel, load_bin
 from observatory.svd.profile import load_target_profile
 
 
-def test_uart_status_branch_masks() -> None:
+def _analyze_uart(code: bytes) -> FunctionPcode:
     install = os.getenv("GHIDRA_INSTALL_DIR")
     if not install:
         pytest.skip("set GHIDRA_INSTALL_DIR for UART status flag analysis")
     profile_path = Path("profiles/stm32f407vg.yaml")
     profile = load_target_profile(profile_path)
     image = struct.pack("<II", 0x20020000, 0x08000189) + bytes(384)
-    image += bytes.fromhex(
-        "44f20041 c4f20001 0868 "  # r0 = USART2_SR
-        "10f0200f 07d0 "  # tst r0, #0x20 / beq
-        "10f0800f 04d0 "  # tst r0, #0x80 / beq
-        "c208 12f00102 00d1 "  # lsrs r2, r0, #3 / ands r2, #1 / bne
-        "4b68 7047"  # read USART2_DR / bx lr
-    )
+    image += code
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
         root = Path(folder)
         binary = root / "uart.bin"
@@ -38,6 +33,18 @@ def test_uart_status_branch_masks() -> None:
             pcode_output=output,
         )
         (function,) = ProgramPcode.model_validate_json(output.read_bytes()).functions
+    return function
+
+
+def test_uart_status_branch_masks() -> None:
+    code = bytes.fromhex(
+        "44f20041 c4f20001 0868 "  # r0 = USART2_SR
+        "10f0200f 07d0 "  # tst r0, #0x20 / beq
+        "10f0800f 04d0 "  # tst r0, #0x80 / beq
+        "c208 12f00102 00d1 "  # lsrs r2, r0, #3 / ands r2, #1 / bne
+        "4b68 7047"  # read USART2_DR / bx lr
+    )
+    function = _analyze_uart(code)
     status, data = function.resolved_raw
     assert status.resolved_address == 0x40004400
     assert status.load_slice.controls_branch
@@ -47,3 +54,26 @@ def test_uart_status_branch_masks() -> None:
     assert data.resolved_address == 0x40004404
     assert not data.load_slice.controls_branch
     assert data.load_slice.branch_addresses == []
+
+
+def test_uart_store_sources() -> None:
+    function = _analyze_uart(
+        bytes.fromhex(
+            "44f20041 c4f20001 "  # r1 = USART2 base
+            "8b22 8a60 "  # BRR = 139
+            "ca68 42f40052 ca60 "  # CR1 |= 0x2000
+            "0a68 22f00802 0a60 "  # SR &= ~8
+            "4860 7047"  # DR = r0, return
+        )
+    )
+    stores = [op for op in function.resolved_raw if op.opcode == "STORE"]
+    assert [(op.resolved_address, op.store_source.kind) for op in stores] == [
+        (0x40004408, "CONST_WRITE"),
+        (0x4000440C, "RMW_SET_BITS"),
+        (0x40004400, "RMW_CLEAR_BITS"),
+        (0x40004404, "DYNAMIC_WRITE"),
+    ]
+    config, enable, clear, _ = [op.store_source for op in stores]
+    assert config.value == 139
+    assert (enable.mask, enable.load_instruction) == (0x2000, 0x8000194)
+    assert (clear.mask, clear.load_instruction) == (0x08, 0x800019C)

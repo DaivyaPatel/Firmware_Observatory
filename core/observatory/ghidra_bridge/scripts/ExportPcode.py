@@ -48,7 +48,9 @@ def raw_accesses(function, entry):
         for record in memory_operations(graph[pc][0]):
             annotate(record, facts.get((pc, record["sequence"])))
             records.append(record)
-    load_flow.raw_graph(graph, entry, constant_flow).attach(records)
+    dependencies = load_flow.raw_graph(graph, entry, constant_flow)
+    dependencies.attach(records)
+    store_flow.attach(dependencies, records, constant_flow.fold)
     return records
 
 
@@ -135,7 +137,9 @@ def walk_function(decompiler, function, timeout):
             values = constant_flow.high_values(ops, read_word)
             graph.collect(entry, result.getHighFunction(), ops, values, registers)
             operations = memory_operations(ops, values)
-            load_flow.high_graph(ops, values, constant_flow, read_word).attach(operations)
+            dependencies = load_flow.high_graph(ops, values, constant_flow, read_word)
+            dependencies.attach(operations)
+            store_flow.attach(dependencies, operations, constant_flow.fold)
             return {
                 "entry": entry,
                 "source": "high",
@@ -171,7 +175,7 @@ def export_pcode(path, timeout, profile_hash):
         decompiler.dispose()
     helper_flow.classify(functions, graph, regions)
     payload = {
-        "schema_version": "1.4",
+        "schema_version": "1.5",
         "binary_sha256": currentProgram.getExecutableSHA256().lower(),
         "profile_sha256": None if profile_hash == "none" else profile_hash,
         "timeout_s": timeout,
@@ -195,6 +199,7 @@ try:
     import constant_flow
     import helper_flow
     import load_flow
+    import store_flow
 
     graph = helper_flow.CallGraph()
     registers = {
