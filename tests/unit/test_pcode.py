@@ -46,6 +46,7 @@ def test_fallback_is_local_to_failed_function(failure: str) -> None:
     for i, function in enumerate(functions):
         function.getEntryPoint.return_value.getOffset.return_value = 0x8000100 + i * 16
         function.isExternal.return_value = False
+        function.getName.return_value = f"helper_{i}"
         function.getCalledFunctions.return_value = functions[i + 1 :]
     manager.getFunctions.return_value = functions
     manager.getFunctionCount.return_value = 2

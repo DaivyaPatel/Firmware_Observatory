@@ -270,6 +270,25 @@ retain all seeded vectors. Unresolved indirect calls can leave paths unreported.
 reaches a RAM store within the same function and P-Code representation.
 Using the read only to compute the destination address does not count.
 
+### Hardware interactions
+
+Join a schema 1.6 P-Code export with the target's CMSIS-SVD definitions.
+
+```bash
+observatory export-hardware ProgramPcode.json --profile profiles/stm32f407vg.yaml
+```
+
+The command writes `HardwareInteractions.json` beside the input unless
+`--output` specifies another path. Schema 1.0 includes binary, profile and
+SVD hashes. Each record identifies an instruction and its function, access
+width, interrupt paths and address evidence. Direct addresses use `EXACT`,
+bounded candidates use `BOUNDED_VSA`, and helper targets use `HELPER_SUMMARY`
+with call sites. `UNRESOLVED` preserves the pointer expression.
+
+Masks are relative to the access width. Tested fields come from branch
+dependencies. Modified fields describe the write footprint, including zero
+bits in constant writes. Dynamic writes have no inferred modification mask.
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash

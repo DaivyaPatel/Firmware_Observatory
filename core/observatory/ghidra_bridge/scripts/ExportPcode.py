@@ -173,6 +173,7 @@ def export_pcode(path, timeout, profile_hash):
         functions = []
         for function in manager.getFunctions(True):
             record = walk_function(decompiler, function, timeout)
+            record["name"] = function.getName()
             record["callees"] = sorted(
                 f.getEntryPoint().getOffset()
                 for f in function.getCalledFunctions(monitor)

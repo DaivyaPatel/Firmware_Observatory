@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Annotated
+from xml.etree.ElementTree import ParseError
 
 import typer
 from rich.console import Console
@@ -12,6 +13,7 @@ from rich.table import Table
 
 from observatory import __version__
 from observatory.doctor import build_environment_manifest, write_environment_manifest
+from observatory.driver_analysis.hardware import export_hardware
 from observatory.loader import UnsupportedTargetError, load_bin
 from observatory.loader.provenance import DEFAULT_MAX_BINARY_SIZE
 from observatory.svd.profile import load_target_profile
@@ -94,6 +96,22 @@ def doctor(
 
     if strict and not all(tool.available for tool in report_tools):
         raise typer.Exit(code=1)
+
+
+@app.command("export-hardware")
+def hardware(
+    pcode: Annotated[Path, typer.Argument(help="ProgramPcode.json from headless analysis.")],
+    profile_path: Annotated[Path, typer.Option("--profile", help="Target profile YAML.")],
+    output: Annotated[Path | None, typer.Option("--output", help="Destination JSON file.")] = None,
+) -> None:
+    """Write HardwareInteractions.json beside a version 1.6 P-Code export."""
+    destination = output or pcode.with_name("HardwareInteractions.json")
+    try:
+        result = export_hardware(pcode, profile_path, destination)
+    except (OSError, ValueError, ParseError) as exc:
+        typer.echo(f"Cannot export hardware interactions: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Wrote {len(result.records)} records to {destination}")
 
 
 @app.command("inspect-bin")

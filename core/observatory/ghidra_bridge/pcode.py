@@ -130,6 +130,7 @@ class MemoryOperation(_Record):
 
 class FunctionPcode(_Record):
     entry: Address
+    name: str | None = Field(default=None, min_length=1)
     callees: list[Address] = Field(default_factory=list)
     source: Literal["high", "raw"]
     fallback_reason: str | None = Field(min_length=1)
