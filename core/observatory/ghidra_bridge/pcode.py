@@ -31,6 +31,28 @@ class CallContext(_Record):
     address: Address
 
 
+class LoadUse(_Record):
+    instruction: Address
+    sequence: int
+    opcode: str = Field(min_length=1)
+    input_index: int = Field(ge=0)
+    constant: int | None
+    source_mask: int = Field(gt=0)
+
+
+class LoadSlice(_Record):
+    uses: list[LoadUse]
+    branch_addresses: list[Address]
+    controls_branch: bool
+
+    @model_validator(mode="after")
+    def _check_branches(self) -> Self:
+        branches = sorted({use.instruction for use in self.uses if use.opcode == "CBRANCH"})
+        if self.branch_addresses != branches or self.controls_branch != bool(branches):
+            raise ValueError("branch summary differs from the load slice")
+        return self
+
+
 class MemoryOperation(_Record):
     opcode: Literal["LOAD", "STORE"]
     instruction: Address
@@ -44,9 +66,15 @@ class MemoryOperation(_Record):
     call_contexts: list[CallContext] = Field(default_factory=list, max_length=16)
     classification: Literal["FLASH", "RAM", "MMIO", "SYSTEM", "UNRESOLVED_MMIO"] | None = None
     expression: str | None = Field(default=None, min_length=1)
+    load_slice: LoadSlice | None = None
 
     @model_validator(mode="after")
     def _check_candidates(self) -> Self:
+        if self.load_slice is not None:
+            if self.opcode != "LOAD":
+                raise ValueError("only loads may carry a forward slice")
+            if any(u.source_mask.bit_length() > self.width * 8 for u in self.load_slice.uses):
+                raise ValueError("source mask exceeds load width")
         if self.classification == "UNRESOLVED_MMIO" and not self.expression:
             raise ValueError("unresolved access requires a P-Code expression")
         if self.call_contexts and self.parameter is None:
@@ -75,7 +103,7 @@ class FunctionPcode(_Record):
 
 
 class ProgramPcode(_Record):
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3"]
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"]
     binary_sha256: Digest
     profile_sha256: Digest | None
     timeout_s: int = Field(gt=0)
@@ -84,7 +112,7 @@ class ProgramPcode(_Record):
 
     @model_validator(mode="after")
     def _check_coverage(self) -> Self:
-        if self.schema_version == "1.3":
+        if self.schema_version in ("1.3", "1.4"):
             for function in self.functions:
                 for group in (
                     function.operations,
@@ -94,6 +122,13 @@ class ProgramPcode(_Record):
                 ):
                     if any(op.classification is None for op in group):
                         raise ValueError("missing memory access classification")
+                    if self.schema_version == "1.4" and any(
+                        op.opcode == "LOAD"
+                        and op.classification == "MMIO"
+                        and op.load_slice is None
+                        for op in group
+                    ):
+                        raise ValueError("missing MMIO load slice")
         if len(self.functions) != self.ghidra_function_count:
             raise ValueError("function count differs from Ghidra")
         if len({f.entry for f in self.functions}) != len(self.functions):

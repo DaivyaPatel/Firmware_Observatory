@@ -249,6 +249,13 @@ Use the target profile to classify complete access ranges. An
 represent ordinary memory. Set `GHIDRA_INSTALL_DIR` to run the indexed channel
 and helper fixtures in pytest.
 
+Schema 1.4 adds `load_slice` for peripheral reads. Each use records the
+instruction, P-Code sequence, input index, constant operand when known, and
+`source_mask` in the original load's bit positions. `branch_addresses` lists
+conditional branches whose condition depends on the read within the function.
+These are static dependencies. Arithmetic and control-flow joins can include
+bits from multiple possible paths.
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash

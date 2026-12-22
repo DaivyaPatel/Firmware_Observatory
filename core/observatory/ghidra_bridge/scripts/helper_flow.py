@@ -144,5 +144,9 @@ def classify(functions, graph, regions):
                     if evidence and complete:
                         kind = "mmio"
                 record["classification"] = kind.upper() if kind else "UNRESOLVED_MMIO"
+                if kind not in ("mmio", "system") and not (
+                    record.get("mmio_candidates") or record.get("call_contexts")
+                ):
+                    record.pop("load_slice", None)
                 if kind:
                     record.pop("expression", None)
