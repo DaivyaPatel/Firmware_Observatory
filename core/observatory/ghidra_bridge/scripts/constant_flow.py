@@ -163,14 +163,31 @@ def raw_operand(node, state, read_word):
     return operand(node, state, read_word)
 
 
-def transfer(ops, incoming, read_word):
+def preserved_registers(ops, candidates):
+    """Only trust straight-line leaf callees ending in a return."""
+    kept = set(candidates)
+    for index, op in enumerate(ops):
+        name = op.getMnemonic()
+        if name == "RETURN":
+            return kept if index == len(ops) - 1 else set()
+        if name in ("CALL", "CALLIND", "CALLOTHER", "BRANCH", "CBRANCH", "BRANCHIND"):
+            return set()
+        out = op.getOutput()
+        if out is not None and out.getAddress().getAddressSpace().getName() == "register":
+            start = out.getOffset()
+            kept = {k for k in kept if k[1] + k[2] <= start or start + out.getSize() <= k[1]}
+    return set()
+
+
+def transfer(ops, incoming, read_word, preserved=()):
     state = incoming.copy()
     accesses = []
     for op in ops:
         name = op.getMnemonic()
         if name in ("CALL", "CALLIND", "CALLOTHER", "BRANCH", "CBRANCH", "BRANCHIND"):
-            # Do not carry facts through calls or conditional microcode.
-            if name not in ("BRANCH", "CBRANCH") or op.getInput(0).isConstant():
+            if name == "CALL":
+                state = {k: v for k, v in state.items() if k in preserved}
+            elif name not in ("BRANCH", "CBRANCH") or op.getInput(0).isConstant():
                 state.clear()
             break
         args = [raw_operand(node, state, read_word) for node in op.getInputs()]
@@ -193,7 +210,7 @@ def transfer(ops, incoming, read_word):
     return {k: v for k, v in state.items() if k[0] == "register"}, accesses
 
 
-def raw_values(graph, entry, read_word):
+def raw_values(graph, entry, read_word, preserved=None):
     """Join reaching register values, dropping facts unknown on any path."""
     incoming = {entry: {}}
     pending = deque([entry])
@@ -203,7 +220,8 @@ def raw_values(graph, entry, read_word):
         if pc not in graph:
             continue
         ops, successors = graph[pc]
-        state, results[pc] = transfer(ops, incoming[pc], read_word)
+        kept = preserved.get(pc, ()) if preserved else ()
+        state, results[pc] = transfer(ops, incoming[pc], read_word, kept)
         for target in successors:
             old = incoming.get(target)
             if old is None:

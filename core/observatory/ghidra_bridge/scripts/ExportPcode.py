@@ -28,8 +28,27 @@ def read_word(offset):
     return memory.getInt(address) & 0xFFFFFFFF
 
 
+def leaf_registers(target):
+    callee = currentProgram.getFunctionManager().getFunctionAt(target)
+    if callee is None or callee.isExternal() or callee.getBody().getNumAddresses() > 128:
+        return set()
+    ops = []
+    expected = target
+    for ins in currentProgram.getListing().getInstructions(callee.getBody(), True):
+        if ins.getAddress() != expected:
+            return set()
+        ops.extend(ins.getPcode())
+        expected = ins.getFallThrough()
+    candidates = {
+        ("register", currentProgram.getRegister(name).getOffset(), 4)
+        for name in ("r4", "r5", "r6", "r7")
+    }
+    return constant_flow.preserved_registers(ops, candidates)
+
+
 def raw_accesses(function, entry):
     graph = {}
+    preserved = {}
     for ins in currentProgram.getListing().getInstructions(function.getBody(), True):
         monitor.checkCancelled()
         targets = []
@@ -37,8 +56,12 @@ def raw_accesses(function, entry):
             targets.append(ins.getFallThrough().getOffset())
         if ins.getFlowType().isJump():
             targets.extend(addr.getOffset() for addr in ins.getFlows())
-        graph[ins.getAddress().getOffset()] = (ins.getPcode(), targets)
-    known = constant_flow.raw_values(graph, entry, read_word)
+        pc = ins.getAddress().getOffset()
+        ops = ins.getPcode()
+        if any(op.getMnemonic() == "CALL" for op in ops) and len(ins.getFlows()) == 1:
+            preserved[pc] = leaf_registers(ins.getFlows()[0])
+        graph[pc] = (ops, targets)
+    known = constant_flow.raw_values(graph, entry, read_word, preserved)
     facts = {
         (op.getSeqnum().getTarget().getOffset(), op.getSeqnum().getTime()): values
         for op, values in known

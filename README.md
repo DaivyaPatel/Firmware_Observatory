@@ -295,6 +295,17 @@ Masks are relative to the access width. Tested fields come from branch
 dependencies. Modified fields describe the write footprint, including zero
 bits in constant writes. Dynamic writes have no inferred modification mask.
 
+### Polling loops
+
+`observatory.driver_analysis.polling.analyze_polling(cfg, hardware, image,
+load_address=base)` joins a `ProgramCFG`, `HardwareInteractions` and the
+matching raw Thumb image. Each result links a status read to its loop exit
+and records any secondary counter or timer checks. `TIMEOUT_BOUNDED` denotes
+static evidence of a bound. `NO_EXIT_BOUND_IDENTIFIED` leaves termination
+unknown. Optimizations and unresolved register addresses can hide checks.
+
+### Ghidra extension build
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash

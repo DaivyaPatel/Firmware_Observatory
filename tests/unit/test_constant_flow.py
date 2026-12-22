@@ -115,3 +115,15 @@ def test_mask_bounds_unknown_input_but_unbounded_phi_stays_unknown() -> None:
     values = high_values(ops, {}.get)
     assert values[1] == {0x40000034, 0x40000038, 0x4000003C, 0x40000040}
     assert values[2] is None
+
+
+def test_leaf_preservation_requires_a_complete_straight_line_return() -> None:
+    from observatory.ghidra_bridge.scripts.constant_flow import preserved_registers
+
+    slots = {("register", 16, 4), ("register", 20, 4)}
+    write = _op("COPY", _node("register", 17, 1), _node("const", 1))
+    ret = _op("RETURN", None)
+    assert preserved_registers([write, ret], slots) == {("register", 20, 4)}
+    assert not preserved_registers([write], slots)
+    assert not preserved_registers([_op("CALL", None), ret], slots)
+    assert not preserved_registers([ret, write], slots)
