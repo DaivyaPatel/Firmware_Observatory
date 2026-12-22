@@ -316,6 +316,24 @@ Confidence reflects static evidence. Loop and timer contexts suggest repeated
 service without establishing its frequency. Indexed stores identify a RAM
 base and candidate comparisons, leaving the index range unverified.
 
+### Function comparison
+
+```bash
+observatory match-functions old.bin old/ProgramCFG.json new.bin new/ProgramCFG.json --no-hw-context
+```
+
+The command emits JSON on stdout. Raw Thumb images default to `0x08000000`.
+Use `--left-base` and `--right-base` to override placement. Signatures normalize
+branch targets, stack offsets and PC-relative literals. Matching uses unique
+digests, call neighborhoods and a weighted bipartite assignment. Supply
+`--left-hardware` and `--right-hardware` to include register overlap.
+
+The structural threshold defaults to 0.58. Close alternatives within
+`--margin` (0.04) and possible inline or split relationships appear as
+`AMBIGUOUS_MATCH` records with up to `--top-k` candidates (3 by default).
+Each delta is the difference from the best candidate on that side.
+Fragment coverage suggests possible compiler transformations without proving them.
+
 ### Ghidra extension build
 
 Set `GHIDRA_INSTALL_DIR` before building or running tests:

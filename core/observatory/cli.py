@@ -205,6 +205,8 @@ def compare_functions(
     left_base: str = "0x08000000",
     right_base: str = "0x08000000",
     threshold: float = 0.58,
+    top_k: int = 3,
+    margin: float = 0.04,
     no_hw_context: bool = False,
     left_hardware: Path | None = None,
     right_hardware: Path | None = None,
@@ -212,6 +214,7 @@ def compare_functions(
     """Compare raw Thumb images and their ProgramCFG exports, emitting JSON."""
     from dataclasses import asdict
 
+    from observatory.diff.ambiguity import resolve
     from observatory.diff.matching import match_functions
     from observatory.diff.signatures import signatures
 
@@ -228,7 +231,8 @@ def compare_functions(
                 context = (_context(left_hardware, a), _context(right_hardware, b))
         first = signatures(a, left.read_bytes(), load_address=int(left_base, 0))
         second = signatures(b, right.read_bytes(), load_address=int(right_base, 0))
-        result = match_functions(first, second, threshold=threshold, context=context)
+        assignment = match_functions(first, second, threshold=threshold, context=context)
+        result = resolve(first, second, assignment, top_k=top_k, margin=margin, threshold=threshold)
     except (ValueError, OSError) as exc:
         typer.echo(f"Cannot match functions: {exc}", err=True)
         raise typer.Exit(code=1) from exc
@@ -240,9 +244,9 @@ def compare_functions(
                 right_sha256=b.binary_sha256,
                 hardware_context=context is not None,
                 threshold=threshold,
-                matches=[asdict(m) for m in result.matches],
-                unmatched_left=sorted(set(first) - {m.left for m in result.matches}),
-                unmatched_right=sorted(set(second) - {m.right for m in result.matches}),
+                top_k=top_k,
+                margin=margin,
+                **asdict(result),
             ),
             indent=2,
         )
