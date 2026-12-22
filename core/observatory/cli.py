@@ -181,3 +181,69 @@ def inspect_bin(
             indent=2,
         )
     )
+
+
+def _context(path: Path, cfg: ProgramCFG) -> dict[int, set[str]]:
+    export = HardwareInteractions.model_validate_json(path.read_bytes())
+    if cfg.binary_sha256 != export.binary_sha256 or cfg.profile_sha256 != export.profile_sha256:
+        raise ValueError("hardware input does not match CFG")
+    result: dict[int, set[str]] = {}
+    for record in export.records:
+        if record.register_name and record.peripheral:
+            result.setdefault(record.function_address, set()).add(
+                f"{record.peripheral}.{record.register_name}"
+            )
+    return result
+
+
+@app.command("match-functions")
+def compare_functions(
+    left: Path,
+    left_cfg: Path,
+    right: Path,
+    right_cfg: Path,
+    left_base: str = "0x08000000",
+    right_base: str = "0x08000000",
+    threshold: float = 0.58,
+    no_hw_context: bool = False,
+    left_hardware: Path | None = None,
+    right_hardware: Path | None = None,
+) -> None:
+    """Compare raw Thumb images and their ProgramCFG exports, emitting JSON."""
+    from dataclasses import asdict
+
+    from observatory.diff.matching import match_functions
+    from observatory.diff.signatures import signatures
+
+    try:
+        a = ProgramCFG.model_validate_json(left_cfg.read_bytes())
+        b = ProgramCFG.model_validate_json(right_cfg.read_bytes())
+        if a.profile_sha256 != b.profile_sha256:
+            raise ValueError("target profiles differ")
+        context = None
+        if not no_hw_context:
+            if (left_hardware is None) != (right_hardware is None):
+                raise ValueError("supply both hardware exports or neither")
+            if left_hardware and right_hardware:
+                context = (_context(left_hardware, a), _context(right_hardware, b))
+        first = signatures(a, left.read_bytes(), load_address=int(left_base, 0))
+        second = signatures(b, right.read_bytes(), load_address=int(right_base, 0))
+        result = match_functions(first, second, threshold=threshold, context=context)
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Cannot match functions: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        json.dumps(
+            dict(
+                schema_version="1.0",
+                left_sha256=a.binary_sha256,
+                right_sha256=b.binary_sha256,
+                hardware_context=context is not None,
+                threshold=threshold,
+                matches=[asdict(m) for m in result.matches],
+                unmatched_left=sorted(set(first) - {m.left for m in result.matches}),
+                unmatched_right=sorted(set(second) - {m.right for m in result.matches}),
+            ),
+            indent=2,
+        )
+    )
