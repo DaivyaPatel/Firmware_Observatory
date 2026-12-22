@@ -29,6 +29,8 @@ def _op(opcode: int) -> Mock:
     pointer.getUniqueId.return_value = 7
     pointer.isConstant.return_value = False
     pointer.isAddress.return_value = False
+    pointer.getDef.return_value = None
+    pointer.isInput.return_value = False
     value.getSize.return_value = 2
     op.getInput.side_effect = [space, pointer, value].__getitem__
     op.getOutput.return_value = value
@@ -57,6 +59,8 @@ def test_fallback_is_local_to_failed_function(failure: str) -> None:
     failed.decompileCompleted.return_value = False
     failed.getErrorMessage.return_value = "incomplete"
     success.isTimedOut.return_value = False
+    high = success.getHighFunction.return_value
+    high.getFunctionPrototype.return_value.getNumParams.return_value = 0
     success.getHighFunction.return_value.getPcodeOps.return_value = [_op(2)]
     decompiler.decompileFunction.side_effect = [
         RuntimeError("failed") if failure == "exception" else failed,
@@ -90,6 +94,9 @@ def test_fallback_is_local_to_failed_function(failure: str) -> None:
     assert [op.opcode for op in first.operations] == ["STORE"]
     assert second.operations[0].opcode == "LOAD"
     assert first.operations[0].address.offset == 12
+    for function in (first, second):
+        assert function.operations[0].classification == "UNRESOLVED_MMIO"
+        assert function.operations[0].expression
     assert second.operations[0].width == 2
     assert [call.args[1] for call in decompiler.decompileFunction.call_args_list] == [5, 5]
     decompiler.dispose.assert_called_once()

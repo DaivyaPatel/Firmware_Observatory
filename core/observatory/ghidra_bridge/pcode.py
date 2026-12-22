@@ -21,6 +21,16 @@ class AddressVarnode(_Record):
     unique_id: int | None
 
 
+class ParameterAccess(_Record):
+    base_register: Literal["r0", "r1", "r2", "r3"]
+    offset: int = Field(ge=-(2**31), lt=2**31)
+
+
+class CallContext(_Record):
+    call_sites: list[Address] = Field(min_length=1, max_length=3)
+    address: Address
+
+
 class MemoryOperation(_Record):
     opcode: Literal["LOAD", "STORE"]
     instruction: Address
@@ -30,9 +40,17 @@ class MemoryOperation(_Record):
     address: AddressVarnode
     resolved_address: Address | None = None
     mmio_candidates: list[Address] = Field(default_factory=list, max_length=16)
+    parameter: ParameterAccess | None = None
+    call_contexts: list[CallContext] = Field(default_factory=list, max_length=16)
+    classification: Literal["FLASH", "RAM", "MMIO", "SYSTEM", "UNRESOLVED_MMIO"] | None = None
+    expression: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _check_candidates(self) -> Self:
+        if self.classification == "UNRESOLVED_MMIO" and not self.expression:
+            raise ValueError("unresolved access requires a P-Code expression")
+        if self.call_contexts and self.parameter is None:
+            raise ValueError("call contexts require a parameter summary")
         if self.mmio_candidates != sorted(set(self.mmio_candidates)):
             raise ValueError("MMIO candidates must be sorted and unique")
         if self.mmio_candidates and self.resolved_address is not None:
@@ -47,6 +65,7 @@ class FunctionPcode(_Record):
     operations: list[MemoryOperation]
     resolved_raw: list[MemoryOperation] = Field(default_factory=list)
     candidate_raw: list[MemoryOperation] = Field(default_factory=list)
+    unresolved_raw: list[MemoryOperation] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_source(self) -> Self:
@@ -56,7 +75,7 @@ class FunctionPcode(_Record):
 
 
 class ProgramPcode(_Record):
-    schema_version: Literal["1.0", "1.1", "1.2"]
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3"]
     binary_sha256: Digest
     profile_sha256: Digest | None
     timeout_s: int = Field(gt=0)
@@ -65,6 +84,16 @@ class ProgramPcode(_Record):
 
     @model_validator(mode="after")
     def _check_coverage(self) -> Self:
+        if self.schema_version == "1.3":
+            for function in self.functions:
+                for group in (
+                    function.operations,
+                    function.resolved_raw,
+                    function.candidate_raw,
+                    function.unresolved_raw,
+                ):
+                    if any(op.classification is None for op in group):
+                        raise ValueError("missing memory access classification")
         if len(self.functions) != self.ghidra_function_count:
             raise ValueError("function count differs from Ghidra")
         if len({f.entry for f in self.functions}) != len(self.functions):

@@ -240,7 +240,14 @@ profile, ambiguous operations list possible addresses in `mmio_candidates`
 and leave `resolved_address` null. The `candidate_raw` list preserves these
 accesses from instruction P-Code. Candidates identify possible register
 addresses within profile MMIO ranges. They do not prove a runtime access.
-Set `GHIDRA_INSTALL_DIR` to include the timer and GPIO fixture in pytest.
+
+Schema 1.3 records fixed offsets from `r0` through `r3` in `parameter`.
+For direct calls, `call_contexts` keeps each MMIO address with the call sites
+that supplied its base. Analysis stops after three calls or 16 contexts.
+Use the target profile to classify complete access ranges. An
+`UNRESOLVED_MMIO` record retains a partial P-Code expression and can also
+represent ordinary memory. Set `GHIDRA_INSTALL_DIR` to run the indexed channel
+and helper fixtures in pytest.
 
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 

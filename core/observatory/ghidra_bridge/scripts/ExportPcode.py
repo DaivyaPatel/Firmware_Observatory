@@ -38,7 +38,17 @@ def raw_accesses(function, entry):
         if ins.getFlowType().isJump():
             targets.extend(addr.getOffset() for addr in ins.getFlows())
         graph[ins.getAddress().getOffset()] = (ins.getPcode(), targets)
-    return constant_flow.raw_values(graph, entry, read_word)
+    known = constant_flow.raw_values(graph, entry, read_word)
+    facts = {
+        (op.getSeqnum().getTarget().getOffset(), op.getSeqnum().getTime()): values
+        for op, values in known
+    }
+    records = []
+    for pc in sorted(graph):
+        for record in memory_operations(graph[pc][0]):
+            annotate(record, facts.get((pc, record["sequence"])))
+            records.append(record)
+    return records
 
 
 def annotate(record, possible):
@@ -70,6 +80,7 @@ def memory_operations(ops, values=None):
                 "sequence": sequence.getTime(),
                 "space_id": op.getInput(0).getOffset(),
                 "width": value.getSize(),
+                "expression": str(op),
                 "resolved_address": None,
                 "address": {
                     "space": pointer.getAddress().getAddressSpace().getName(),
@@ -81,22 +92,32 @@ def memory_operations(ops, values=None):
         )
         if values is not None:
             annotate(records[-1], constant_flow.high_operand(pointer, values, read_word))
+            record = records[-1]
+            record["expression"] = helper_flow.expression(pointer)
+            term = helper_flow.affine(pointer, values, registers)
+            if term and term[0] is not None:
+                offset = term[1]
+                record["parameter"] = {
+                    "base_register": term[0],
+                    "offset": offset if offset < 0x80000000 else offset - 0x100000000,
+                }
     return records
 
 
 def walk_function(decompiler, function, timeout):
     entry = function.getEntryPoint().getOffset()
     monitor.checkCancelled()
-    direct = raw_accesses(function, entry)
+    raw = raw_accesses(function, entry)
     resolved = []
     candidates = []
-    for op, possible in direct:
-        record = memory_operations([op])[0]
-        annotate(record, possible)
+    unresolved = []
+    for record in raw:
         if record["resolved_address"] is not None:
             resolved.append(record)
         elif record.get("mmio_candidates"):
             candidates.append(record)
+        else:
+            unresolved.append(record)
     try:
         result = decompiler.decompileFunction(function, timeout, monitor)
     except (Exception, JavaException) as error:
@@ -111,6 +132,7 @@ def walk_function(decompiler, function, timeout):
         else:
             ops = list(result.getHighFunction().getPcodeOps())
             values = constant_flow.high_values(ops, read_word)
+            graph.collect(entry, result.getHighFunction(), ops, values, registers)
             return {
                 "entry": entry,
                 "source": "high",
@@ -118,22 +140,16 @@ def walk_function(decompiler, function, timeout):
                 "operations": memory_operations(ops, values),
                 "resolved_raw": resolved,
                 "candidate_raw": candidates,
+                "unresolved_raw": unresolved,
             }
 
     monitor.checkCancelled()
     println("Raw P-Code fallback at " + hex(entry) + ": " + reason)
-    operations = []
-    for instruction in currentProgram.getListing().getInstructions(function.getBody(), True):
-        monitor.checkCancelled()
-        operations.extend(memory_operations(instruction.getPcode()))
-    by_sequence = {(item["instruction"], item["sequence"]): item for item in resolved + candidates}
-    for item in operations:
-        item.update(by_sequence.get((item["instruction"], item["sequence"]), {}))
     return {
         "entry": entry,
         "source": "raw",
         "fallback_reason": reason,
-        "operations": operations,
+        "operations": raw,
         "resolved_raw": resolved,
         "candidate_raw": candidates,
     }
@@ -150,8 +166,9 @@ def export_pcode(path, timeout, profile_hash):
         functions = [walk_function(decompiler, f, timeout) for f in manager.getFunctions(True)]
     finally:
         decompiler.dispose()
+    helper_flow.classify(functions, graph, regions)
     payload = {
-        "schema_version": "1.2",
+        "schema_version": "1.3",
         "binary_sha256": currentProgram.getExecutableSHA256().lower(),
         "profile_sha256": None if profile_hash == "none" else profile_hash,
         "timeout_s": timeout,
@@ -165,6 +182,7 @@ def export_pcode(path, timeout, profile_hash):
 
 args = getScriptArgs()
 mmio = []
+regions = []
 if len(args) > 3 and args[3] != "none":
     with open(args[3]) as source:
         regions = json.load(source)["known_facts"]["target_profile"]["memory_regions"]
@@ -172,7 +190,12 @@ if len(args) > 3 and args[3] != "none":
 sys.path.insert(0, str(getSourceFile().getParentFile().getAbsolutePath()))
 try:
     import constant_flow
+    import helper_flow
 
+    graph = helper_flow.CallGraph()
+    registers = {
+        currentProgram.getRegister(name).getOffset(): name for name in ("r0", "r1", "r2", "r3")
+    }
     export_pcode(args[0], int(args[1]), args[2])
 finally:
     sys.path.pop(0)
