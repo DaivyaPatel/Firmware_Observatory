@@ -4,7 +4,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from observatory.ghidra_bridge.scripts.constant_flow import fold, high_constants, propagate
+from observatory.ghidra_bridge.scripts.constant_flow import (
+    StridedInterval,
+    fold,
+    high_constants,
+    high_values,
+    propagate,
+    raw_values,
+)
 
 
 def _node(space: str, offset: int, size: int = 4) -> Mock:
@@ -65,3 +72,46 @@ def test_thumb_split_immediate_and_conflicting_loop_back_edge() -> None:
     graph[12] = ([_op("COPY", reg, _node("ram", 0x8000100))], [8])
     assert propagate(graph, 0, {0x8000100: 0x40011004}.get) == [(store, 0x40011004)]
     assert propagate(graph, 0, {0x8000100: 0x40011008}.get) == []
+    assert raw_values(graph, 0, {0x8000100: 0x40011008}.get) == [(store, {0x40011004, 0x40011008})]
+
+
+def test_phi_preserves_sparse_gpio_table_through_cast_and_subpiece() -> None:
+    index, cast, part, slot, gpio = [_node("unique", i) for i in range(5)]
+    ops = [
+        _op("MULTIEQUAL", index, *[_node("const", n << 8) for n in (0, 1, 3)]),
+        _op("CAST", cast, index),
+        _op("SUBPIECE", part, cast, _node("const", 1)),
+        _op("PTRADD", slot, _node("const", 0x8000200), part, _node("const", 4)),
+        _op("LOAD", gpio, _node("const", 417), slot),
+    ]
+    table = {0x8000200 + 4 * i: 0x40020000 + 0x400 * i for i in range(4)}
+    values = high_values(ops[::-1], table.get)[4]
+    assert values == {0x40020000, 0x40020400, 0x40020C00}
+    assert (values.low, values.high, values.stride) == (0x40020000, 0x40020C00, 0x400)
+    del table[0x8000204]
+    assert high_values(ops, table.get)[4] is None
+
+
+def test_phi_cycle_widens_without_leaking_partial_candidates() -> None:
+    counter, increment, address = [_node("unique", i) for i in range(3)]
+    ops = [
+        _op("MULTIEQUAL", counter, _node("const", 0), increment),
+        _op("INT_ADD", increment, counter, _node("const", 1)),
+        _op("PTRADD", address, _node("const", 0x40000034), counter, _node("const", 4)),
+    ]
+    assert high_values(ops, {}.get) == {0: None, 1: None, 2: None}
+    assert StridedInterval.bounded(range(16)) == set(range(16))
+    assert StridedInterval.bounded(range(17)) is None
+
+
+def test_mask_bounds_unknown_input_but_unbounded_phi_stays_unknown() -> None:
+    channel, address, mixed = [_node("unique", i) for i in range(3)]
+    unknown = _node("register", 32)
+    ops = [
+        _op("INT_AND", channel, unknown, _node("const", 3)),
+        _op("PTRADD", address, _node("const", 0x40000034), channel, _node("const", 4)),
+        _op("MULTIEQUAL", mixed, address, unknown),
+    ]
+    values = high_values(ops, {}.get)
+    assert values[1] == {0x40000034, 0x40000038, 0x4000003C, 0x40000040}
+    assert values[2] is None

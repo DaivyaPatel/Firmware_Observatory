@@ -29,6 +29,15 @@ class MemoryOperation(_Record):
     width: int = Field(gt=0)
     address: AddressVarnode
     resolved_address: Address | None = None
+    mmio_candidates: list[Address] = Field(default_factory=list, max_length=16)
+
+    @model_validator(mode="after")
+    def _check_candidates(self) -> Self:
+        if self.mmio_candidates != sorted(set(self.mmio_candidates)):
+            raise ValueError("MMIO candidates must be sorted and unique")
+        if self.mmio_candidates and self.resolved_address is not None:
+            raise ValueError("ambiguous access cannot have a resolved address")
+        return self
 
 
 class FunctionPcode(_Record):
@@ -37,6 +46,7 @@ class FunctionPcode(_Record):
     fallback_reason: str | None = Field(min_length=1)
     operations: list[MemoryOperation]
     resolved_raw: list[MemoryOperation] = Field(default_factory=list)
+    candidate_raw: list[MemoryOperation] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_source(self) -> Self:
@@ -46,7 +56,7 @@ class FunctionPcode(_Record):
 
 
 class ProgramPcode(_Record):
-    schema_version: Literal["1.0", "1.1"]
+    schema_version: Literal["1.0", "1.1", "1.2"]
     binary_sha256: Digest
     profile_sha256: Digest | None
     timeout_s: int = Field(gt=0)

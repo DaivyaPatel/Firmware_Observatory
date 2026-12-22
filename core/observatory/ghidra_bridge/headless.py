@@ -301,6 +301,7 @@ class GhidraHeadlessRunner:
                         str(path),
                         str(decompile_timeout_s),
                         profile_hash or "none",
+                        str(workdir / "memory_model.json") if memory_model else "none",
                     ]
                 )
                 exports.append((path, pcode_output, ProgramPcode, "P-Code"))

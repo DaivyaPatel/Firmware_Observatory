@@ -234,6 +234,14 @@ Each function's `resolved_raw` lists direct accesses from instruction P-Code
 even when decompilation removed the original operation. Treat it as a separate
 view of the same code to avoid counting accesses twice.
 
+Schema 1.2 tracks up to 16 distinct values through control-flow joins, casts,
+byte extraction and indexed loads. Larger sets become unknown. With a target
+profile, ambiguous operations list possible addresses in `mmio_candidates`
+and leave `resolved_address` null. The `candidate_raw` list preserves these
+accesses from instruction P-Code. Candidates identify possible register
+addresses within profile MMIO ranges. They do not prove a runtime access.
+Set `GHIDRA_INSTALL_DIR` to include the timer and GPIO fixture in pytest.
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash

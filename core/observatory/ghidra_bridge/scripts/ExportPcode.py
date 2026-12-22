@@ -38,7 +38,20 @@ def raw_accesses(function, entry):
         if ins.getFlowType().isJump():
             targets.extend(addr.getOffset() for addr in ins.getFlows())
         graph[ins.getAddress().getOffset()] = (ins.getPcode(), targets)
-    return constant_flow.propagate(graph, entry, read_word)
+    return constant_flow.raw_values(graph, entry, read_word)
+
+
+def annotate(record, possible):
+    if not possible:
+        return
+    if len(possible) == 1:
+        record["resolved_address"] = next(iter(possible))
+        return
+    record["mmio_candidates"] = sorted(
+        addr
+        for addr in possible
+        if any(start <= addr and addr + record["width"] <= end for start, end in mmio)
+    )
 
 
 def memory_operations(ops, values=None):
@@ -57,9 +70,7 @@ def memory_operations(ops, values=None):
                 "sequence": sequence.getTime(),
                 "space_id": op.getInput(0).getOffset(),
                 "width": value.getSize(),
-                "resolved_address": constant_flow.operand(pointer, values, read_word, True)
-                if values is not None
-                else None,
+                "resolved_address": None,
                 "address": {
                     "space": pointer.getAddress().getAddressSpace().getName(),
                     "offset": pointer.getOffset() & 0xFFFFFFFFFFFFFFFF,
@@ -68,6 +79,8 @@ def memory_operations(ops, values=None):
                 },
             }
         )
+        if values is not None:
+            annotate(records[-1], constant_flow.high_operand(pointer, values, read_word))
     return records
 
 
@@ -76,10 +89,14 @@ def walk_function(decompiler, function, timeout):
     monitor.checkCancelled()
     direct = raw_accesses(function, entry)
     resolved = []
-    for op, address in direct:
+    candidates = []
+    for op, possible in direct:
         record = memory_operations([op])[0]
-        record["resolved_address"] = address
-        resolved.append(record)
+        annotate(record, possible)
+        if record["resolved_address"] is not None:
+            resolved.append(record)
+        elif record.get("mmio_candidates"):
+            candidates.append(record)
     try:
         result = decompiler.decompileFunction(function, timeout, monitor)
     except (Exception, JavaException) as error:
@@ -93,13 +110,14 @@ def walk_function(decompiler, function, timeout):
             reason = result.getErrorMessage() or "no high function"
         else:
             ops = list(result.getHighFunction().getPcodeOps())
-            values = constant_flow.high_constants(ops, read_word)
+            values = constant_flow.high_values(ops, read_word)
             return {
                 "entry": entry,
                 "source": "high",
                 "fallback_reason": None,
                 "operations": memory_operations(ops, values),
                 "resolved_raw": resolved,
+                "candidate_raw": candidates,
             }
 
     monitor.checkCancelled()
@@ -108,17 +126,16 @@ def walk_function(decompiler, function, timeout):
     for instruction in currentProgram.getListing().getInstructions(function.getBody(), True):
         monitor.checkCancelled()
         operations.extend(memory_operations(instruction.getPcode()))
-    by_sequence = {
-        (item["instruction"], item["sequence"]): item["resolved_address"] for item in resolved
-    }
+    by_sequence = {(item["instruction"], item["sequence"]): item for item in resolved + candidates}
     for item in operations:
-        item["resolved_address"] = by_sequence.get((item["instruction"], item["sequence"]))
+        item.update(by_sequence.get((item["instruction"], item["sequence"]), {}))
     return {
         "entry": entry,
         "source": "raw",
         "fallback_reason": reason,
         "operations": operations,
         "resolved_raw": resolved,
+        "candidate_raw": candidates,
     }
 
 
@@ -134,7 +151,7 @@ def export_pcode(path, timeout, profile_hash):
     finally:
         decompiler.dispose()
     payload = {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "binary_sha256": currentProgram.getExecutableSHA256().lower(),
         "profile_sha256": None if profile_hash == "none" else profile_hash,
         "timeout_s": timeout,
@@ -147,6 +164,11 @@ def export_pcode(path, timeout, profile_hash):
 
 
 args = getScriptArgs()
+mmio = []
+if len(args) > 3 and args[3] != "none":
+    with open(args[3]) as source:
+        regions = json.load(source)["known_facts"]["target_profile"]["memory_regions"]
+    mmio = [(r["base"], r["base"] + r["size"]) for r in regions if r["kind"] == "mmio"]
 sys.path.insert(0, str(getSourceFile().getParentFile().getAbsolutePath()))
 try:
     import constant_flow
