@@ -45,6 +45,8 @@ def test_fallback_is_local_to_failed_function(failure: str) -> None:
     functions = [Mock(), Mock()]
     for i, function in enumerate(functions):
         function.getEntryPoint.return_value.getOffset.return_value = 0x8000100 + i * 16
+        function.isExternal.return_value = False
+        function.getCalledFunctions.return_value = functions[i + 1 :]
     manager.getFunctions.return_value = functions
     manager.getFunctionCount.return_value = 2
     instruction = Mock()
@@ -90,6 +92,7 @@ def test_fallback_is_local_to_failed_function(failure: str) -> None:
         payload = json.loads(output.read_bytes())
     first, second = ProgramPcode.model_validate(payload).functions
     assert first.source == "raw" and failure in first.fallback_reason
+    assert first.callees == [second.entry] and second.callees == []
     assert second.source == "high" and second.fallback_reason is None
     assert [op.opcode for op in first.operations] == ["STORE"]
     assert second.operations[0].opcode == "LOAD"

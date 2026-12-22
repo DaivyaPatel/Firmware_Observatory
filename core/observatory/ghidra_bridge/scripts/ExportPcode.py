@@ -170,7 +170,15 @@ def export_pcode(path, timeout, profile_hash):
         decompiler.toggleSyntaxTree(True)
         if not decompiler.openProgram(currentProgram):
             raise RuntimeError(decompiler.getLastMessage())
-        functions = [walk_function(decompiler, f, timeout) for f in manager.getFunctions(True)]
+        functions = []
+        for function in manager.getFunctions(True):
+            record = walk_function(decompiler, function, timeout)
+            record["callees"] = sorted(
+                f.getEntryPoint().getOffset()
+                for f in function.getCalledFunctions(monitor)
+                if not f.isExternal()
+            )
+            functions.append(record)
     finally:
         decompiler.dispose()
     helper_flow.classify(functions, graph, regions)

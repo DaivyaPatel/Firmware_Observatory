@@ -83,6 +83,7 @@ def seed_vectors(table, irq_limit):
     symbols = currentProgram.getSymbolTable()
     first_code = 0xFFFFFFFF
     functions = set()
+    vectors = []
     external = 0
     for index in range(1, 16 + irq_limit):
         slot = address(table + index * 4)
@@ -126,6 +127,7 @@ def seed_vectors(table, irq_limit):
             label = None
         if label and symbols.getSymbol(label, entry, None) is None:
             symbols.createLabel(entry, label, SourceType.USER_DEFINED)
+        vectors.append((index, target))
         functions.add(target)
         if index >= 16:
             external += 1
@@ -136,10 +138,11 @@ def seed_vectors(table, irq_limit):
         + str(len(functions))
         + " unique handlers"
     )
+    return vectors
 
 
 args = getScriptArgs()
-if len(args) != 3:
+if len(args) not in (3, 4):
     raise ValueError("expected MemoryModel, IRQ limit, and seed map paths")
 with open(args[0]) as source:
     model = json.load(source)
@@ -150,11 +153,15 @@ if any(region["name"] == "cortex_m_scs" for region in regions):
     seed_scs()
 println("Firmware memory seeded: " + str(blocks) + " new blocks")
 hypotheses = model["inferred_config"]["vector_hypotheses"]
+vectors = []
 if hypotheses:
     irq_limit = int(args[1])
     if irq_limit < 1 or irq_limit > 496:
         raise ValueError("invalid IRQ limit")
     println("Firmware vector seeding started: " + str(len(hypotheses)) + " hypotheses")
-    seed_vectors(hypotheses[0]["address"], irq_limit)
+    vectors = seed_vectors(hypotheses[0]["address"], irq_limit)
 else:
     println("Firmware vectors skipped: MemoryModel has no vector hypothesis")
+if len(args) == 4:
+    with open(args[3], "w") as output:
+        json.dump(vectors, output)

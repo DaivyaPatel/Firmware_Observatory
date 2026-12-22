@@ -263,6 +263,13 @@ of the same register at the same width. Mixed updates and uncertain sources
 use `DYNAMIC_WRITE`. These masks describe the written expression, independent
 of the peripheral's hardware write semantics.
 
+Schema 1.6 adds direct callees and sorted `reaching_vectors` to the headless
+P-Code export. A reset-only path leaves `isr_reachable` false. Shared handlers
+retain all seeded vectors. Unresolved indirect calls can leave paths unreported.
+`flows_to_ram_buffer` marks a possible SVD `DR` or `RDR` read whose value
+reaches a RAM store within the same function and P-Code representation.
+Using the read only to compute the destination address does not count.
+
 Set `GHIDRA_INSTALL_DIR` before building or running tests:
 
 ```bash

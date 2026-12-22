@@ -30,7 +30,11 @@ def test_helper_and_inline_accesses(opt: str) -> None:
         pytest.skip("set GHIDRA_INSTALL_DIR to compare wrapped and inline MMIO accesses")
     profile_path = Path("profiles/stm32f407vg.yaml")
     profile = load_target_profile(profile_path)
-    image = struct.pack("<II", 0x20020000, 0x08000189) + bytes(384) + bytes.fromhex(IMAGES[opt])
+    table = bytearray(392)
+    struct.pack_into("<II", table, 0, 0x20020000, 0x08000189)
+    for irq in (28, 38):
+        struct.pack_into("<I", table, (16 + irq) * 4, 0x08000189)
+    image = bytes(table) + bytes.fromhex(IMAGES[opt])
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
         root = Path(folder)
         binary = root / "helper.bin"
@@ -53,3 +57,6 @@ def test_helper_and_inline_accesses(opt: str) -> None:
         actual = [(op.opcode, op.resolved_address) for op in accesses]
     assert actual == [("LOAD", 0x40004404), ("STORE", 0x4000440C)]
     assert all(op.classification == "MMIO" for op in accesses)
+    for op in accesses:
+        assert op.isr_reachable
+        assert op.reaching_vectors == ["Reset_Handler", "TIM2_IRQHandler", "USART2_IRQHandler"]

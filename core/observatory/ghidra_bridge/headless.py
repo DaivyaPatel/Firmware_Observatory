@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from observatory.ghidra_bridge.cfg import ProgramCFG
 from observatory.ghidra_bridge.pcode import ProgramPcode
+from observatory.ghidra_bridge.reachability import tag_accesses
 from observatory.loader import load_bin, rank_vector_tables
 from observatory.loader.memory_model import MemoryModel
 from observatory.svd.profile import TargetProfile, load_target_profile
@@ -190,6 +191,7 @@ class GhidraHeadlessRunner:
                 raise FileNotFoundError(
                     f"Ghidra input script not found: {self.script_dir / input_script}"
                 )
+        svd_path: Path | None = None
         irq_limit = 32
         seed_regions: list[dict[str, object]] = []
         if seed_memory and memory_model is not None and profile is not None:
@@ -274,6 +276,7 @@ class GhidraHeadlessRunner:
                             str(model_path),
                             str(irq_limit),
                             str(seed_map_path),
+                            str(workdir / "vectors.json"),
                         ]
                     )
             profile_hash = (
@@ -355,6 +358,14 @@ class GhidraHeadlessRunner:
                     raise HeadlessAnalysisError(
                         "Ghidra exports disagree on function entries", result
                     )
+                if isinstance(artifact, ProgramPcode) and artifact.schema_version == "1.5":
+                    try:
+                        vectors = workdir / "vectors.json" if svd_path else None
+                        tag_accesses(artifact, vectors, svd_path)
+                    except (ValueError, OSError) as exc:
+                        raise HeadlessAnalysisError(
+                            f"invalid vector or SVD data: {exc}", result
+                        ) from exc
                 validated.append((destination.resolve(), artifact))
             for destination, artifact in validated:
                 destination.parent.mkdir(parents=True, exist_ok=True)

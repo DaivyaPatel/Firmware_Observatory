@@ -87,9 +87,18 @@ class MemoryOperation(_Record):
     expression: str | None = Field(default=None, min_length=1)
     load_slice: LoadSlice | None = None
     store_source: StoreSource | None = None
+    reaching_vectors: list[str] = Field(default_factory=list)
+    isr_reachable: bool = False
+    flows_to_ram_buffer: bool = False
 
     @model_validator(mode="after")
     def _check_candidates(self) -> Self:
+        if self.reaching_vectors != sorted(set(self.reaching_vectors)):
+            raise ValueError("reaching vectors must be sorted and unique")
+        if self.isr_reachable != any(v != "Reset_Handler" for v in self.reaching_vectors):
+            raise ValueError("interrupt reachability disagrees with vectors")
+        if self.flows_to_ram_buffer and (self.opcode != "LOAD" or self.load_slice is None):
+            raise ValueError("RAM flow requires a load slice")
         if self.store_source is not None:
             if self.opcode != "STORE":
                 raise ValueError("only stores may carry a write source")
@@ -121,6 +130,7 @@ class MemoryOperation(_Record):
 
 class FunctionPcode(_Record):
     entry: Address
+    callees: list[Address] = Field(default_factory=list)
     source: Literal["high", "raw"]
     fallback_reason: str | None = Field(min_length=1)
     operations: list[MemoryOperation]
@@ -136,7 +146,7 @@ class FunctionPcode(_Record):
 
 
 class ProgramPcode(_Record):
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]
     binary_sha256: Digest
     profile_sha256: Digest | None
     timeout_s: int = Field(gt=0)
@@ -145,7 +155,7 @@ class ProgramPcode(_Record):
 
     @model_validator(mode="after")
     def _check_coverage(self) -> Self:
-        if self.schema_version in ("1.3", "1.4", "1.5"):
+        if self.schema_version in ("1.3", "1.4", "1.5", "1.6"):
             for function in self.functions:
                 for group in (
                     function.operations,
@@ -155,14 +165,14 @@ class ProgramPcode(_Record):
                 ):
                     if any(op.classification is None for op in group):
                         raise ValueError("missing memory access classification")
-                    if self.schema_version == "1.5" and any(
+                    if self.schema_version in ("1.5", "1.6") and any(
                         op.opcode == "STORE"
                         and op.classification == "MMIO"
                         and op.store_source is None
                         for op in group
                     ):
                         raise ValueError("missing MMIO store source")
-                    if self.schema_version in ("1.4", "1.5") and any(
+                    if self.schema_version in ("1.4", "1.5", "1.6") and any(
                         op.opcode == "LOAD"
                         and op.classification == "MMIO"
                         and op.load_slice is None

@@ -77,3 +77,18 @@ def test_uart_store_sources() -> None:
     assert config.value == 139
     assert (enable.mask, enable.load_instruction) == (0x2000, 0x8000194)
     assert (clear.mask, clear.load_instruction) == (0x08, 0x800019C)
+
+
+def test_uart_data_copied_to_ram() -> None:
+    function = _analyze_uart(
+        bytes.fromhex(
+            "44f20041 c4f20001 4b68 "  # r3 = USART2_DR
+            "4ff00052 1370 7047"  # r2 = 0x20000000, strb r3, [r2], return
+        )
+    )
+    data, store = function.resolved_raw
+    assert data.reaching_vectors == ["Reset_Handler"]
+    assert not data.isr_reachable
+    assert data.flows_to_ram_buffer
+    assert store.classification == "RAM"
+    assert not store.flows_to_ram_buffer
