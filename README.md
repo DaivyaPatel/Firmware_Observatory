@@ -219,6 +219,12 @@ blocks, typed control-flow edges, normalized mnemonics, scalar constants, and
 string references. The runner validates the versioned `ProgramCFG` schema,
 input hashes, and Ghidra function count before writing the artifact.
 
+`observatory.driver_analysis.loops.analyze_loops(program)` accepts a
+`ProgramCFG` and returns immediate dominators, unreachable blocks and natural
+loops keyed by function entry. Each loop records its header, latch and body.
+Only reachable intraprocedural branches and fallthroughs participate. A
+shared header retains one loop per back-edge.
+
 Pass `pcode_output=Path("ProgramPcode.json")` to export Ghidra `LOAD` and
 `STORE` operations with instruction addresses, access widths and address
 varnodes. Each function uses high P-Code unless decompilation fails or exceeds
