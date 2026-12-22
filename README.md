@@ -304,6 +304,18 @@ and records any secondary counter or timer checks. `TIMEOUT_BOUNDED` denotes
 static evidence of a bound. `NO_EXIT_BOUND_IDENTIFIED` leaves termination
 unknown. Optimizations and unresolved register addresses can hide checks.
 
+### Driver behaviors
+
+```bash
+observatory driver-behaviors gateway.bin ProgramCFG.json HardwareInteractions.json --profile profiles/stm32f407vg.yaml
+```
+
+This writes `DriverBehaviors.json` beside the hardware export. It links
+polling, setup, watchdog and receive patterns to instructions and registers.
+Confidence reflects static evidence. Loop and timer contexts suggest repeated
+service without establishing its frequency. Indexed stores identify a RAM
+base and candidate comparisons, leaving the index range unverified.
+
 ### Ghidra extension build
 
 Set `GHIDRA_INSTALL_DIR` before building or running tests:

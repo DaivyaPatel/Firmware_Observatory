@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 from typing import Annotated
 from xml.etree.ElementTree import ParseError
@@ -13,7 +14,9 @@ from rich.table import Table
 
 from observatory import __version__
 from observatory.doctor import build_environment_manifest, write_environment_manifest
-from observatory.driver_analysis.hardware import export_hardware
+from observatory.driver_analysis.hardware import HardwareInteractions, export_hardware
+from observatory.driver_analysis.report import reconstruct
+from observatory.ghidra_bridge.cfg import ProgramCFG
 from observatory.loader import UnsupportedTargetError, load_bin
 from observatory.loader.provenance import DEFAULT_MAX_BINARY_SIZE
 from observatory.svd.profile import load_target_profile
@@ -112,6 +115,44 @@ def hardware(
         typer.echo(f"Cannot export hardware interactions: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Wrote {len(result.records)} records to {destination}")
+
+
+@app.command("driver-behaviors")
+def driver_behaviors(
+    binary: Path,
+    cfg: Path,
+    hardware_json: Path,
+    profile_path: Annotated[Path, typer.Option("--profile")],
+    load_addr: str | None = None,
+) -> None:
+    """Write DriverBehaviors.json beside the hardware interactions."""
+    destination = hardware_json.with_name("DriverBehaviors.json")
+    try:
+        profile = load_target_profile(profile_path)
+        svd = profile_path.parent / profile.svd_path
+        if destination.resolve() in {
+            p.resolve() for p in (binary, cfg, hardware_json, profile_path, svd)
+        }:
+            raise ValueError("output would overwrite an input")
+        image = binary.read_bytes()
+        address = int(load_addr, 0) if load_addr else None
+        base = load_bin(image, profile, load_addr=address).segments[0].physical_address
+        report = reconstruct(
+            ProgramCFG.model_validate_json(cfg.read_bytes()),
+            HardwareInteractions.model_validate_json(hardware_json.read_bytes()),
+            image,
+            profile,
+            svd.read_bytes(),
+            load_address=base,
+        )
+        with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+            staged = Path(directory) / destination.name
+            staged.write_text(report.model_dump_json(indent=2, by_alias=True), encoding="utf-8")
+            staged.replace(destination)
+    except (OSError, ValueError, ParseError, UnsupportedTargetError) as exc:
+        typer.echo(f"Cannot reconstruct drivers: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Wrote {len(report.behaviors)} behaviors to {destination}")
 
 
 @app.command("inspect-bin")

@@ -174,3 +174,28 @@ def test_interrupt_pair_and_ram_value_flow():
     assert detect_input(cfg, hw, image, prof, load_address=0) == [pair]
     data.isr_reachable = False
     assert not detect_input(cfg, hw, image, prof, load_address=0)
+
+
+def test_report_round_trip_and_svd_provenance():
+    from hashlib import sha256
+
+    from observatory.driver_analysis.report import DriverBehaviorReport, reconstruct
+    from observatory.svd.profile import load_target_profile
+
+    profile = load_target_profile(Path("profiles/stm32f407vg.yaml"))
+    svd = (Path("profiles") / profile.svd_path).read_bytes()
+    cfg = graph()
+    hw = hardware(access(40, 0x40003000, "IWDG", "KR", 0xAAAA))
+    image = bytes(42)
+    cfg.binary_sha256 = hw.binary_sha256 = sha256(image).hexdigest()
+    cfg.profile_sha256 = hw.profile_sha256 = profile.profile_sha256
+    hw.svd_sha256 = sha256(svd).hexdigest()
+    with pytest.raises(ValueError, match="SVD digest"):
+        reconstruct(cfg, hw, image, profile, b"wrong", load_address=0)
+    result = reconstruct(cfg, hw, image, profile, svd, load_address=0)
+    (service,) = DriverBehaviorReport.model_validate_json(
+        result.model_dump_json(by_alias=True)
+    ).behaviors
+    assert service.kind == "WATCHDOG_SERVICE"
+    assert service.confidence == "HIGH" and service.loop_headers == [12]
+    assert service.accesses[0].instruction == 40
