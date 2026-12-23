@@ -325,7 +325,10 @@ observatory match-functions old.bin old/ProgramCFG.json new.bin new/ProgramCFG.j
 The command emits JSON on stdout. Raw Thumb images default to `0x08000000`.
 Use `--left-base` and `--right-base` to override placement. Signatures normalize
 branch targets, stack offsets and PC-relative literals. Matching uses unique
-digests, call neighborhoods and a weighted bipartite assignment. Supply
+digests, call neighborhoods and a weighted bipartite assignment. When builds
+share distinctive constants, operation sets help tolerate register changes
+and loop unrolling. Clear mutual matches support nearby callers and callees
+for up to three passes. Supply
 `--left-hardware` and `--right-hardware` with matching `HardwareInteractions.json`
 files to compare register sets, tested and modified masks, interrupt vectors
 and register access order. Unique exact matches stay fixed. For other pairs,

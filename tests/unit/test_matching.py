@@ -153,3 +153,83 @@ def test_masks_interrupts_and_missing_evidence():
     assert combine_score(0.5, a, a) - combine_score(0.5, a, b) == pytest.approx(0.10)
     assert combine_score(0.5, a, a) - combine_score(0.5, a, c) == pytest.approx(0.05)
     assert combine_score(0.5, a, HardwareFeatures(frozenset())) == 0.5
+
+
+def test_instruction_mix_recovers_reordered_and_unrolled_code():
+    constants = frozenset({139, 8228})
+    a = replace(
+        feature(
+            1,
+            "a",
+            (
+                "push {r4}",
+                "ldr r0, [sp, <stack>]",
+                "movw r1, #139",
+                "str r1, [r0]",
+                "movw r1, #8228",
+                "str r1, [r0]",
+                "cmp r1, #0",
+                "bx lr",
+            ),
+        ),
+        constants=constants,
+    )
+    b = replace(
+        feature(
+            2,
+            "b",
+            (
+                "movw r3, #8228",
+                "movw r4, #139",
+                "cmp r4, #0",
+                "str r4, [r2]",
+                "str r3, [r2]",
+                "bx lr",
+            ),
+        ),
+        constants=constants,
+    )
+    assert match_functions({1: a}, {2: b}).matches
+    # A helper and an externally reached handler can share inlined code.
+    helper = replace(a, callers=frozenset({3}))
+    assert not match_functions({1: helper}, {2: b}).matches
+    assert not match_functions({1: a}, {2: replace(b, constants=frozenset({139}))}).matches
+
+
+def test_two_sided_call_evidence_recovers_wrapper_without_forcing_ties():
+    from observatory.diff.ambiguity import resolve
+
+    a = {
+        1: feature(1, "parent", ("ldr", "cmp", "bne")),
+        2: feature(2, "leaf"),
+        3: replace(
+            feature(3, "wrapper", ("push", "bl", "pop")),
+            callers=frozenset({1}),
+            callees=frozenset({2}),
+        ),
+    }
+    b = {
+        11: feature(11, "parent", ("ldr", "cmp", "bne")),
+        12: feature(12, "leaf"),
+        13: replace(
+            feature(13, "changed", ("mov", "b")), callers=frozenset({11}), callees=frozenset({12})
+        ),
+    }
+    result = match_functions(a, b)
+    assert any(m.left == 3 and m.right == 13 for m in result.matches)
+    assert 0.58 <= result.scores[3, 13] < 0.75
+    # The second candidate shares both call neighbors, so neither is decisive.
+    b[14] = replace(b[13], entry=14)
+    comparison = resolve(a, b, match_functions(a, b))
+    assert not any(m.left == 3 for m in comparison.matches)
+    assert any(item.entry == 3 for item in comparison.ambiguous)
+
+
+def test_tied_anchor_cannot_supply_call_evidence():
+    from observatory.diff.matching import _leaders
+
+    scores = {(1, 11): 0.90, (1, 12): 0.90, (2, 11): 0.5, (2, 12): 0.51}
+    assert _leaders(scores, 0.58) == {}
+    scores[1, 12] = 0.79
+    assert _leaders(scores, 0.58) == {1: 11}
+    assert not _leaders(scores, 0.95)

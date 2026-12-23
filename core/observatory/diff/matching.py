@@ -89,15 +89,25 @@ class _Features:
     tokens: Counter[str]
     pairs: Counter[tuple[str, str]]
     shape: tuple[int, ...]
+    operations: frozenset[str]
+    literals: frozenset[int]
 
     @classmethod
     def build(cls, s: Signature) -> "_Features":
         names = [token.split()[0] for token in s.instructions]
+        # Stack spills and unconditional jumps often disappear after optimization.
+        operations = frozenset(
+            name
+            for name, token in zip(names, s.instructions, strict=True)
+            if name not in {"push", "pop", "b", "nop"} and "<stack>" not in token
+        )
         return cls(
             s,
             Counter(s.instructions),
             Counter(zip(names, names[1:], strict=False)),
             (s.block_count, s.edge_count, s.complexity, len(s.callers), len(s.callees), len(names)),
+            operations,
+            frozenset(v for v in s.constants if abs(v) > 16),
         )
 
 
@@ -122,7 +132,84 @@ def _score(a: _Features, b: _Features) -> float:
     if x.strings or y.strings:
         score += 0.04 * len(x.strings & y.strings) / len(x.strings | y.strings)
         weight += 0.04
-    return min(1.0, score / weight)
+    direct = score / weight
+    # Require corroboration before discounting register allocation and instruction order.
+    shared = a.literals & b.literals
+    if (
+        len(shared) >= 2
+        and min(len(a.operations), len(b.operations)) >= 4
+        and bool(x.callers) == bool(y.callers)
+    ):
+        # Unrolling changes instruction frequencies more than the set of operations.
+        ops = 2 * len(a.operations & b.operations) / (len(a.operations) + len(b.operations))
+        constants = 2 * len(x.constants & y.constants) / (len(x.constants) + len(y.constants))
+        direct = max(direct, 0.40 * ops + 0.35 * constants + 0.25 * direct)
+    return min(1.0, direct)
+
+
+def _leaders(scores: dict[tuple[int, int], float], threshold: float) -> dict[int, int]:
+    """Find reciprocal best candidates with a clear lead on both sides."""
+    rows: dict[int, tuple[int, float, float]] = {}
+    cols: dict[int, tuple[int, float, float]] = {}
+
+    def update(
+        leaders: dict[int, tuple[int, float, float]], key: int, other: int, score: float
+    ) -> None:
+        winner, best, second = leaders.get(key, (other, -1.0, -1.0))
+        if score > best:
+            leaders[key] = other, score, best
+        elif score > second:
+            leaders[key] = winner, best, score
+
+    for (i, j), score in scores.items():
+        update(rows, i, j, score)
+        update(cols, j, i, score)
+
+    return {
+        i: j
+        for i, (j, score, runner_up) in rows.items()
+        if score >= max(0.58, threshold)
+        and cols[j][0] == i
+        and score - max(runner_up, cols[j][2]) >= 0.10
+    }
+
+
+def _reinforce(
+    left: dict[int, _Features],
+    right: dict[int, _Features],
+    scores: dict[tuple[int, int], float],
+    threshold: float,
+) -> None:
+    """Propagate support up to three calls away without compounding score bonuses."""
+    original = scores.copy()
+    for _ in range(3):
+        anchors = _leaders(scores, threshold)
+        targets = set(anchors.values())
+        changed = False
+        for (i, j), score in original.items():
+            if i in anchors or j in targets or score < 0.10:
+                continue
+            x, y = left[i].signature, right[j].signature
+            callers = sum(anchors.get(k) in y.callers for k in x.callers)
+            callees = sum(anchors.get(k) in y.callees for k in x.callees)
+            # Multiple callers may share a generic helper. Require callee evidence
+            # or matching literals before giving a shared caller any weight.
+            if (callers and callees) or callees >= 2:
+                support = 0.55
+            elif (
+                callers
+                and left[i].literals & right[j].literals
+                and len(x.constants & y.constants) >= 4
+            ):
+                support = 0.45
+            else:
+                continue
+            revised = score + support * (1 - score)
+            if revised > scores[i, j]:
+                scores[i, j] = revised
+                changed = True
+        if not changed:
+            break
 
 
 def _unique(signatures: dict[int, Signature]) -> dict[str, int]:
@@ -159,6 +246,7 @@ def match_functions(
                 if first and second:
                     score = combine_score(score, first, second)
             scores[i, j] = score
+    _reinforce(a, b, scores, threshold)
     matches = [Match(lhash[k], rhash[k], 1.0, "exact") for k in sorted(anchors)]
     remaining_a = set(a)
     remaining_b = set(b)
