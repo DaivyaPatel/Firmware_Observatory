@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.table import Table
 
 from observatory import __version__
+from observatory.diff.context import HardwareFeatures, hardware_features
 from observatory.doctor import build_environment_manifest, write_environment_manifest
 from observatory.driver_analysis.hardware import HardwareInteractions, export_hardware
 from observatory.driver_analysis.report import reconstruct
@@ -183,17 +184,11 @@ def inspect_bin(
     )
 
 
-def _context(path: Path, cfg: ProgramCFG) -> dict[int, set[str]]:
+def _context(path: Path, cfg: ProgramCFG) -> dict[int, HardwareFeatures]:
     export = HardwareInteractions.model_validate_json(path.read_bytes())
     if cfg.binary_sha256 != export.binary_sha256 or cfg.profile_sha256 != export.profile_sha256:
         raise ValueError("hardware input does not match CFG")
-    result: dict[int, set[str]] = {}
-    for record in export.records:
-        if record.register_name and record.peripheral:
-            result.setdefault(record.function_address, set()).add(
-                f"{record.peripheral}.{record.register_name}"
-            )
-    return result
+    return hardware_features(export)
 
 
 @app.command("match-functions")

@@ -2,6 +2,7 @@ from dataclasses import replace
 
 import pytest
 
+from observatory.diff.context import HardwareFeatures
 from observatory.diff.matching import _assignment, match_functions
 from observatory.diff.signatures import Signature
 
@@ -40,8 +41,13 @@ def test_propagation_and_assignment():
 def test_threshold_and_hardware_ablation():
     a = {1: feature(1, "a")}
     b = {2: feature(2, "b", ("add r1", "mov", "bx"))}
-    context = ({1: {"USART2.SR"}}, {2: {"TIM2.CR1"}})
+    context = (
+        {1: HardwareFeatures(frozenset({"USART2.SR"}))},
+        {2: HardwareFeatures(frozenset({"TIM2.CR1"}))},
+    )
     assert match_functions(a, b).scores[1, 2] > match_functions(a, b, context=context).scores[1, 2]
+    legacy = ({1: {"USART2.SR"}}, {2: {"TIM2.CR1"}})
+    assert match_functions(a, b, context=legacy) == match_functions(a, b, context=context)
     assert not match_functions(a, b, threshold=1).matches
     with pytest.raises(ValueError, match="threshold"):
         match_functions(a, b, threshold=0)
@@ -100,3 +106,50 @@ def test_shared_return_block_alone_is_not_inline_evidence():
     comparison = resolve(a, b, match_functions(a, b, threshold=0.95), threshold=0.95)
     assert not comparison.ambiguous
     assert comparison.unmatched_left == [1] and comparison.unmatched_right == [2]
+
+
+def test_order_similarity_matches_reference_with_repetitions():
+    from itertools import product
+
+    from observatory.diff.context import order_similarity
+
+    tokens = (("UART.SR", "READ"), ("UART.DR", "READ"))
+    sequences = [s for size in range(5) for s in product(tokens, repeat=size)]
+    for a, b in product(sequences, repeat=2):
+        row = [0] * (len(b) + 1)
+        for x in a:
+            old = row
+            row = [0]
+            for j, y in enumerate(b):
+                row.append(old[j] + 1 if x == y else max(row[-1], old[j + 1]))
+        expected = 2 * row[-1] / max(1, len(a) + len(b))
+        assert order_similarity(a, b) == expected
+
+
+def test_order_breaks_structural_tie_and_preserves_exact_anchors():
+    from observatory.diff.ambiguity import resolve
+
+    order = (("UART.SR", "READ"), ("UART.DR", "READ"))
+    first = HardwareFeatures(frozenset(k for k, _ in order), accesses=order)
+    second = replace(first, accesses=order[::-1])
+    a = {1: feature(1, "same"), 2: feature(2, "same")}
+    b = {3: feature(3, "same"), 4: feature(4, "same")}
+    assert not resolve(a, b, match_functions(a, b)).matches
+    context = ({1: first, 2: second}, {3: second, 4: first})
+    matches = resolve(a, b, match_functions(a, b, context=context)).matches
+    assert [(m.left, m.right) for m in matches] == [(1, 4), (2, 3)]
+    exact = match_functions({1: a[1]}, {3: b[3]}, context=context)
+    assert exact.scores[1, 3] == 1.0 and exact.matches[0].method == "exact"
+
+
+def test_masks_interrupts_and_missing_evidence():
+    from observatory.diff.context import combine_score
+
+    a = HardwareFeatures(
+        frozenset({"UART.SR"}), frozenset({("UART.SR", "TEST", 1)}), frozenset({"IRQ1"})
+    )
+    b = replace(a, masks=frozenset({("UART.SR", "TEST", 2)}))
+    c = replace(a, interrupts=frozenset({"IRQ2"}))
+    assert combine_score(0.5, a, a) - combine_score(0.5, a, b) == pytest.approx(0.10)
+    assert combine_score(0.5, a, a) - combine_score(0.5, a, c) == pytest.approx(0.05)
+    assert combine_score(0.5, a, HardwareFeatures(frozenset())) == 0.5

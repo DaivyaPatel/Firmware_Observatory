@@ -167,3 +167,46 @@ def test_cli_round_trip_and_input_protection():
         with pytest.raises(ValueError, match="hashes differ"):
             export_hardware(source, PROFILE, output)
         assert output.read_bytes() == original
+
+
+def test_matching_features_align_masks_and_preserve_only_exact_order():
+    from observatory.diff.context import hardware_features
+
+    write = operation(
+        4,
+        opcode="STORE",
+        load_slice=None,
+        store_source=dict(kind="RMW_CLEAR_BITS", mask=4, load_instruction=2, load_sequence=0),
+    )
+    candidate = operation(
+        6,
+        resolved_address=None,
+        classification="UNRESOLVED_MMIO",
+        expression="r0",
+        mmio_candidates=[BASE, BASE + 1],
+    )
+    read = operation(
+        2,
+        load_slice=dict(
+            uses=[
+                dict(
+                    instruction=8,
+                    sequence=0,
+                    opcode="CBRANCH",
+                    input_index=1,
+                    constant=None,
+                    source_mask=2,
+                )
+            ],
+            controls_branch=True,
+            branch_addresses=[8],
+        ),
+    )
+    records = recover_accesses(program([read, write, candidate]), INDEX)
+    export = HardwareInteractions(
+        binary_sha256="a" * 64, profile_sha256="b" * 64, svd_sha256="c" * 64, records=records[::-1]
+    )
+    (vector,) = hardware_features(export).values()
+    assert vector.masks == {("UART.SR", "TEST", 512), ("UART.SR", "RMW_CLEAR_BITS", 1024)}
+    assert vector.accesses == (("UART.SR", "READ"), ("UART.SR", "RMW"))
+    assert vector.interrupts == {"USART2_IRQHandler"}

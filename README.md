@@ -326,7 +326,12 @@ The command emits JSON on stdout. Raw Thumb images default to `0x08000000`.
 Use `--left-base` and `--right-base` to override placement. Signatures normalize
 branch targets, stack offsets and PC-relative literals. Matching uses unique
 digests, call neighborhoods and a weighted bipartite assignment. Supply
-`--left-hardware` and `--right-hardware` to include register overlap.
+`--left-hardware` and `--right-hardware` with matching `HardwareInteractions.json`
+files to compare register sets, tested and modified masks, interrupt vectors
+and register access order. Unique exact matches stay fixed. For other pairs,
+hardware contributes up to half the score. The order term uses the longest
+common subsequence of exact accesses in instruction order, including repeats.
+This describes static code layout. Use `--no-hw-context` for the structural baseline.
 
 The structural threshold defaults to 0.58. Close alternatives within
 `--margin` (0.04) and possible inline or split relationships appear as

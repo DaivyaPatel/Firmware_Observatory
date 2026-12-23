@@ -1,10 +1,22 @@
 """Deterministic structural matching, with an explicit option to leave nodes unmatched."""
 
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from observatory.diff.context import HardwareFeatures, combine_score
 from observatory.diff.signatures import Signature
+
+Context = Mapping[int, HardwareFeatures | set[str]]
+
+
+def _features(context: Context) -> dict[int, HardwareFeatures]:
+    """Accept register sets from callers using the original matching API."""
+    return {
+        key: item if isinstance(item, HardwareFeatures) else HardwareFeatures(frozenset(item))
+        for key, item in context.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -126,24 +138,28 @@ def match_functions(
     right: dict[int, Signature],
     *,
     threshold: float = 0.58,
-    context: tuple[dict[int, set[str]], dict[int, set[str]]] | None = None,
+    context: tuple[Context, Context] | None = None,
 ) -> Matching:
     if not 0 < threshold <= 1:
         raise ValueError("similarity threshold must be in (0, 1]")
     a = {k: _Features.build(left[k]) for k in sorted(left)}
     b = {k: _Features.build(right[k]) for k in sorted(right)}
+    lhash, rhash = _unique(left), _unique(right)
+    anchors = lhash.keys() & rhash.keys()
+    left_hw, right_hw = (_features(context[0]), _features(context[1])) if context else ({}, {})
     scores = {}
     for i, x in a.items():
         for j, y in b.items():
             score = _score(x, y)
-            if context and score < 1:
-                first = context[0].get(i, set())
-                second = context[1].get(j, set())
+            if context and not (
+                x.signature.digest == y.signature.digest and x.signature.digest in anchors
+            ):
+                first = left_hw.get(i)
+                second = right_hw.get(j)
                 if first and second:
-                    score = 0.9 * score + 0.1 * len(first & second) / len(first | second)
+                    score = combine_score(score, first, second)
             scores[i, j] = score
-    lhash, rhash = _unique(left), _unique(right)
-    matches = [Match(lhash[k], rhash[k], 1.0, "exact") for k in sorted(lhash.keys() & rhash.keys())]
+    matches = [Match(lhash[k], rhash[k], 1.0, "exact") for k in sorted(anchors)]
     remaining_a = set(a)
     remaining_b = set(b)
     frontier = matches.copy()
