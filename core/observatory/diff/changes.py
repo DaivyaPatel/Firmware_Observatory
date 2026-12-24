@@ -17,6 +17,7 @@ class Kind(StrEnum):
     STATUS_MASK_CHANGED = "STATUS_MASK_CHANGED"
     CONTROL_MASK_CHANGED = "CONTROL_MASK_CHANGED"
     WRITE_VALUE_CHANGED = "WRITE_VALUE_CHANGED"
+    POLLING_EXIT_CHANGED = "POLLING_EXIT_CHANGED"
 
 
 class Finding(BaseModel):
@@ -27,6 +28,8 @@ class Finding(BaseModel):
     right: Address
     before: tuple[HardwareAccessRecord, ...]
     after: tuple[HardwareAccessRecord, ...]
+    old_checks: tuple[tuple[Address, str], ...] = ()
+    new_checks: tuple[tuple[Address, str], ...] = ()
 
     @property
     def interrupt(self) -> bool:

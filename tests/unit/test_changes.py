@@ -89,3 +89,69 @@ def test_rmw_direction_and_constant_values():
         [PAIR],
     )
     assert change.kind == Kind.WRITE_VALUE_CHANGED
+
+
+def reports(base, *, bounded=True, step=1):
+    from observatory.driver_analysis.polling import BoundEvidence
+    from observatory.driver_analysis.report import Behavior, DriverBehaviorReport
+    from observatory.ghidra_bridge.cfg import ProgramCFG
+
+    behavior = Behavior(
+        kind="TIMEOUT_BOUNDED" if bounded else "NO_EXIT_BOUND_IDENTIFIED",
+        confidence="HIGH",
+        accesses=[site(base, read=True)],
+        branch=base + 2,
+        loop_headers=[base],
+        stores=[],
+        comparisons=[],
+        bounds=[BoundEvidence("counter", base + 4, base + 6)] if bounded else [],
+    )
+    report = DriverBehaviorReport(**hw().model_dump(exclude={"records"}), behaviors=[behavior])
+    cfg = ProgramCFG.model_validate(
+        dict(
+            program_name="test",
+            binary_sha256=report.binary_sha256,
+            profile_sha256=report.profile_sha256,
+            ghidra_function_count=1,
+            functions=[
+                dict(
+                    entry=base,
+                    name="poll",
+                    size=8,
+                    auto_named=False,
+                    stack_frame_size=0,
+                    blocks=[
+                        dict(
+                            start=base,
+                            end=base + 7,
+                            instructions=[
+                                dict(address=base + offset, mnemonic=name, constants=constants)
+                                for offset, name, constants in [
+                                    (0, "ldr", []),
+                                    (2, "beq", [base]),
+                                    (4, "subs", [step]),
+                                    (6, "bne", [base]),
+                                ]
+                            ],
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+    return report, cfg
+
+
+def test_polling_evidence_compares_checks_not_addresses():
+    from observatory.diff.behavior import compare_behaviors
+
+    a, cfg = reports(10)
+    b, other = reports(100)
+    assert not compare_behaviors(a, b, cfg, other, [PAIR])
+    for options in (dict(bounded=False), dict(step=2)):
+        b, other = reports(100, **options)
+        (change,) = compare_behaviors(a, b, cfg, other, [PAIR])
+        assert change.kind == Kind.POLLING_EXIT_CHANGED
+        assert change.old_checks != change.new_checks
+    b.behaviors.clear()
+    assert not compare_behaviors(a, b, cfg, other, [PAIR])
