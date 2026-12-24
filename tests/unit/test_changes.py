@@ -207,3 +207,16 @@ def test_error_branch_counts_require_named_error_fields():
     assert change.kind == Kind.ERROR_BRANCH_REMOVED
     assert change.old_checks == ((12, "ORE"),) and not change.new_checks
     assert not classify(hw(status(10, ["RXNE"])), hw(site(100, read=True)), [PAIR])
+
+
+def test_interrupt_context_promotes_config_review():
+    from observatory.diff.priority import prioritize
+
+    (item,) = prioritize(
+        classify(hw(), hw(site(100, isr_reachable=True, reaching_vectors=["IRQ_1"])), [PAIR])[:1]
+    )
+    assert item.score >= 90
+    ranked = prioritize(
+        classify(hw(), hw(site(100, isr_reachable=True, reaching_vectors=["IRQ_1"])), [PAIR])
+    )
+    assert ranked[0].finding.kind == Kind.WRITE_ADDED and ranked[0].score > 90

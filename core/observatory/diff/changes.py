@@ -12,6 +12,7 @@ from observatory.ghidra_bridge.pcode import Address, BitWrite, ConstantWrite
 
 
 class Kind(StrEnum):
+    STRUCTURAL_CHANGE = "STRUCTURAL_CHANGE"
     WRITE_ADDED = "WRITE_ADDED"
     WRITE_REMOVED = "WRITE_REMOVED"
     STATUS_MASK_CHANGED = "STATUS_MASK_CHANGED"
