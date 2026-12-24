@@ -1,0 +1,11 @@
+schema_version: "1.0"
+setup: {seed: 1, quantum_us: 100, usart2_model: stock}
+max_virtual_ms: 108
+max_instructions: 10800000
+timeline:
+  - {action: delay_ms, duration: 1}
+  # Leave three payload bytes missing. Wait beyond the 100 ms timeout before retrying.
+  - {action: send_bytes, uart: usart2, data: [0xaa, 4, 1, 0x10]}
+  - {action: delay_ms, duration: 105}
+  - {action: send_bytes, uart: usart2, data: [0xaa, 0, 1, 7]}
+  - {action: delay_ms, duration: 2}

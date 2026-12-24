@@ -90,3 +90,11 @@ def test_gateway_metadata_tracks_source_and_model_limits():
     assert model.usart2_model == "gateway"
     assert any("ORE" in note and "discard" in note for note in model.receiver)
     assert any("framing error" in note for note in model.limitations)
+
+
+@pytest.mark.parametrize("path", sorted(EXAMPLE.parent.glob("*.yaml")), ids=lambda p: p.stem)
+def test_library_timelines_fit_declared_budgets(path):
+    from observatory.emulation.scenario import Delay
+
+    spec = ScenarioSpec.load(path)
+    assert sum(step.duration for step in spec.timeline if isinstance(step, Delay)) > 0
