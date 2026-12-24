@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from observatory.emulation.controller import Controller, Sample
+from observatory.emulation.controller import BudgetExceeded, Controller, Sample
 from observatory.worker import WorkerResult, WorkerRunner
 
 
@@ -11,7 +11,9 @@ def controller(monkeypatch):
     monkeypatch.setattr(
         "observatory.emulation.controller.boot_script", lambda *args, **kw: "mach create"
     )
-    return Controller(Path("profile"), Path("image"))
+    return Controller(
+        Path("profile"), Path("image"), max_virtual_ms=2000, max_instructions=150000000
+    )
 
 
 def test_schedule_uses_virtual_time(controller, monkeypatch):
@@ -60,4 +62,51 @@ def test_incomplete_run_fails(controller, monkeypatch, timeout, output, error):
         ),
     )
     with pytest.raises(error):
+        controller.run()
+
+
+def test_gpio_uses_no_virtual_time(controller, monkeypatch):
+    def run(self, command, *, timeout_s):
+        script = Path(command[-1].split("@")[1].split(";")[0].replace("\\ ", " ")).read_text()
+        assert "cpu PerformanceInMips 100" in script
+        assert "gpioPortA OnGPIO 0 true" in script and "gpioPortA OnGPIO 0 false" in script
+        return WorkerResult(
+            command=command,
+            exit_code=0,
+            duration_s=1,
+            stdout="FO_TIME 0\n0x00\n0x10\n" * 3 + "FO_DONE\n",
+        )
+
+    monkeypatch.setattr(WorkerRunner, "run", run)
+    for high in (True, False):
+        controller.set_gpio("gpioPortA", 0, high)
+    assert len(controller.run()) == 3
+
+
+@pytest.mark.parametrize(
+    "args", [("gpioPortA", 16, True), ("gpioPortA", 0, 1), ("gpioPortA; quit", 1, False)]
+)
+def test_reject_invalid_gpio(controller, args):
+    with pytest.raises(ValueError):
+        controller.set_gpio(*args)
+
+
+def test_cumulative_limits(controller):
+    controller.delay_ms(1499)
+    with pytest.raises(BudgetExceeded, match="virtual"):
+        controller.delay_ms(502)
+    with pytest.raises(BudgetExceeded, match="instruction"):
+        controller.delay_ms(2)
+    controller.delay_ms(1)
+
+
+def test_observed_budget(controller, monkeypatch):
+    monkeypatch.setattr(
+        WorkerRunner,
+        "run",
+        lambda *a, **kw: WorkerResult(
+            command=[], exit_code=0, duration_s=1, stdout="FO_TIME 0\n0xFFFFFFFF\n0x10\nFO_DONE\n"
+        ),
+    )
+    with pytest.raises(BudgetExceeded, match="observed"):
         controller.run()
