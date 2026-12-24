@@ -1,12 +1,19 @@
 """Versioned stimulus timelines and reproducible execution logs."""
 
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from observatory.emulation.controller import CPU_MIPS, Controller, Sample, UsartModel
+from observatory.emulation.controller import (
+    CPU_MIPS,
+    Controller,
+    Sample,
+    UsartModel,
+    gateway_source,
+)
 from observatory.loader.provenance import hash_binary
 from observatory.svd.profile import load_target_profile
 
@@ -65,8 +72,50 @@ class ScenarioSpec(_StrictModel):
         return cls.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
+class EmulatorAssumptions(_StrictModel):
+    """Interpretation limits for the selected receiver and the stock peripherals."""
+
+    usart2_model: UsartModel
+    source_sha256: str | None
+    receiver: list[str]
+    limitations: list[str]
+
+    @classmethod
+    def for_model(cls, model: UsartModel, profile: Path) -> Self:
+        common = [
+            "Byte input supplies no stop-bit waveform or framing error.",
+            "Timer and watchdog behavior depends on the platform and stock Renode models.",
+        ]
+        if model == "stock":
+            return cls(
+                usart2_model=model,
+                source_sha256=None,
+                receiver=["Renode 1.17.1 STM32_UART queues unread bytes."],
+                limitations=common + ["ORE stays clear. FE and EIE are tags in the audited model."],
+            )
+        return cls(
+            usart2_model=model,
+            source_sha256=sha256(gateway_source(profile).read_bytes()).hexdigest(),
+            receiver=[
+                "USART2 at 0x40004400, IRQ 38, 32-bit accesses, 16 MHz, 8N1, oversampling by 16.",
+                "Each wire byte takes BRR times 625 ns. UE, RE and nonzero BRR are required.",
+                "Disabling reception or zeroing BRR cancels queued frames. Reset clears all state.",
+                "One unread byte sets RXNE. Later arrivals set ORE and discard the new byte.",
+                "DR read or writing RXNE low clears RXNE. SR then DR reads also clear ORE.",
+                "RXNEIE enables RXNE and ORE interrupts. EIE also enables ORE interrupts.",
+                "TXE and TC stay high. With UE and TE enabled a DR write transmits immediately.",
+            ],
+            limitations=common
+            + [
+                "No DMA, idle detection, parity, noise, TX interrupts or alternate frame formats.",
+                "CR2 is inert. Unmodeled registers read zero. Empty DR retains the last byte.",
+            ],
+        )
+
+
 class ExecutionLog(_StrictModel):
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.1"] = "1.1"
+    emulator_assumptions: EmulatorAssumptions
     binary_sha256: str
     profile_sha256: str
     cpu_mips: int
@@ -99,8 +148,10 @@ def run_scenario(
             controller.send_bytes(event.uart, bytes(event.data))
         else:
             controller.set_gpio(event.port, event.pin, event.high)
+    assumptions = EmulatorAssumptions.for_model(spec.setup.usart2_model, profile)
     samples = controller.run(renode, timeout_s=timeout_s)
     return ExecutionLog(
+        emulator_assumptions=assumptions,
         binary_sha256=provenance.binary_sha256,
         profile_sha256=provenance.profile_sha256,
         cpu_mips=CPU_MIPS,

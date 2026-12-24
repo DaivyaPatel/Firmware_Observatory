@@ -18,13 +18,17 @@ CPU_MIPS = 100
 UsartModel = Literal["stock", "gateway"]
 
 
-def gateway_usart_script(profile: Path) -> str:
-    """Replace only USART2 on the supported STM32F407VG platform."""
+def gateway_source(profile: Path) -> Path:
     target = load_target_profile(profile)
     if target.name != "stm32f407vg" or not target.renode_repl_path:
         raise ValueError("gateway USART2 requires the stm32f407vg profile")
     platform = (profile.parent / target.renode_repl_path).resolve()
-    source = platform.parent.parent / "peripherals" / "GatewayUsart.cs"
+    return platform.parent.parent / "peripherals" / "GatewayUsart.cs"
+
+
+def gateway_usart_script(profile: Path) -> str:
+    """Replace only USART2 on the supported STM32F407VG platform."""
+    source = gateway_source(profile)
     return (
         f"include {_monitor_path(source)}\n"
         "sysbus Unregister sysbus.usart2\n"

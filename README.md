@@ -171,6 +171,9 @@ verify replay timing. Peripheral behavior needs separate assertions.
 Set `setup.usart2_model` to `gateway` for the STM32F407VG single-byte
 receiver with overrun handling. The default is `stock`. See the
 [peripheral checks](emulation/peripherals/README.md) for the model scope.
+Execution log schema 1.1 includes `emulator_assumptions` with receiver
+semantics, limitations and the custom C# source digest when enabled.
+Scenario YAML remains at version 1.0.
 
 ## Installation (Development)
 

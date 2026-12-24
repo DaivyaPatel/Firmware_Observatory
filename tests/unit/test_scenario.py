@@ -71,7 +71,22 @@ def test_cli_logs_actual_samples_and_preserves_event_order(monkeypatch):
         assert result.exit_code == 0, result.output
         log = ExecutionLog.model_validate_json(result.stdout_bytes)
         assert log.scenario == ScenarioSpec.load(EXAMPLE)
+        assert log.emulator_assumptions.usart2_model == "stock"
+        assert log.emulator_assumptions.source_sha256 is None
         assert len(log.samples) == len(log.scenario.timeline) + 1
         assert log.samples[-1].instructions == 250000
         assert log.samples[-1].time_ns == 5000000
         assert b"host" not in result.stdout_bytes
+
+
+def test_gateway_metadata_tracks_source_and_model_limits():
+    from hashlib import sha256
+
+    from observatory.emulation.scenario import EmulatorAssumptions
+
+    model = EmulatorAssumptions.for_model("gateway", Path("profiles/stm32f407vg.yaml"))
+    source = Path("emulation/peripherals/GatewayUsart.cs")
+    assert model.source_sha256 == sha256(source.read_bytes()).hexdigest()
+    assert model.usart2_model == "gateway"
+    assert any("ORE" in note and "discard" in note for note in model.receiver)
+    assert any("framing error" in note for note in model.limitations)
