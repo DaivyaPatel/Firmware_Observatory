@@ -50,8 +50,13 @@ def _vectors(profile: TargetProfile, segments: tuple[LoadSegment, ...]) -> tuple
     return flash.base, sp, reset
 
 
-def boot_script(profile_path: Path, firmware: Path) -> str:
+def boot_script(profile_path: Path, firmware: Path, *, quantum_us: int = 100, seed: int = 1) -> str:
     """Resolve the platform relative to its profile and boot from physical flash."""
+    if type(quantum_us) is not int or not 1 <= quantum_us <= 1_000_000:
+        raise ValueError("quantum_us must be an integer from 1 to 1000000")
+    if type(seed) is not int or not 0 <= seed <= 0x7FFF_FFFF:
+        raise ValueError("seed must be a nonnegative signed 32-bit integer")
+    seconds, micros = divmod(quantum_us, 1_000_000)
     profile = load_target_profile(profile_path)
     if not profile.renode_repl_path:
         raise ValueError("profile lacks renode_repl_path")
@@ -76,7 +81,9 @@ def boot_script(profile_path: Path, firmware: Path) -> str:
         [
             "# Firmware Observatory boot script v1.0",
             f"# profile sha256 {profile.profile_sha256}",
+            f"emulation SetSeed {seed}",
             "mach create",
+            f'emulation SetGlobalQuantum "{seconds}.{micros:06d}"',
             f"machine LoadPlatformDescription {_monitor_path(platform)}",
             f"sysbus ApplySVD {_monitor_path(profile_path.parent / profile.svd_path)}",
             load,

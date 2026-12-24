@@ -305,7 +305,13 @@ def static_diff(
 
 
 @app.command("renode-boot")
-def renode_boot(profile: Path, firmware: Path, output: Path | None = None) -> None:
+def renode_boot(
+    profile: Path,
+    firmware: Path,
+    output: Path | None = None,
+    quantum_us: Annotated[int, typer.Option(help="Virtual-time quantum in microseconds.")] = 100,
+    seed: Annotated[int, typer.Option(help="Renode random seed.")] = 1,
+) -> None:
     """Generate a paused Renode boot script from the Cortex-M reset vectors."""
     from yaml import YAMLError
 
@@ -318,7 +324,7 @@ def renode_boot(profile: Path, firmware: Path, output: Path | None = None) -> No
             firmware.resolve(),
         }:
             raise ValueError("choose a separate .resc output file")
-        script = boot_script(profile, firmware)
+        script = boot_script(profile, firmware, quantum_us=quantum_us, seed=seed)
         destination.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
             staged = Path(directory) / "boot.resc"

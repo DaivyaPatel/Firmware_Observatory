@@ -79,3 +79,39 @@ def test_invalid_image_preserves_existing_script(suffix, data, error):
         result = CliRunner().invoke(app, ["renode-boot", str(PROFILE), str(image)])
         assert result.exit_code == 1 and error in result.output
         assert script.read_text(encoding="utf-8") == "existing"
+
+
+def test_reproducible_timing_and_seed():
+    with TemporaryDirectory(dir=Path.cwd()) as folder:
+        image = Path(folder) / "example.bin"
+        image.write_bytes(IMAGE)
+        default = boot_script(PROFILE, image)
+        assert default == boot_script(PROFILE, image, quantum_us=100, seed=1)
+        assert 'emulation SetGlobalQuantum "0.000100"' in default
+        assert default.index("emulation SetSeed 1") < default.index("mach create")
+        result = CliRunner().invoke(
+            app, ["renode-boot", str(PROFILE), str(image), "--quantum-us", "1", "--seed", "0"]
+        )
+        assert result.exit_code == 0, result.output
+        script = image.with_suffix(".resc").read_text(encoding="utf-8")
+        assert 'emulation SetGlobalQuantum "0.000001"' in script
+        assert "emulation SetSeed 0" in script
+        largest = boot_script(PROFILE, image, quantum_us=1000000, seed=2147483647)
+        assert 'emulation SetGlobalQuantum "1.000000"' in largest
+        assert "emulation SetSeed 2147483647" in largest
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("seed", -1),
+        ("seed", 2**31),
+        ("seed", True),
+        ("quantum_us", 0),
+        ("quantum_us", 1000001),
+        ("quantum_us", 1.5),
+    ],
+)
+def test_invalid_timing_and_seed(key, value):
+    with pytest.raises(ValueError, match=key):
+        boot_script(PROFILE, Path("unused.bin"), **{key: value})

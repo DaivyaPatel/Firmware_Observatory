@@ -145,6 +145,10 @@ bytes. The script uses absolute paths and leaves the CPU paused. Regenerate
 it when the image or platform changes. In the Renode monitor, run
 `include @artifacts/boot.resc` from the repository root, then `start`.
 
+Use a fresh emulation for each run. The script sets the global virtual-time
+quantum to 100 microseconds and the random seed to 1 by default. Override
+these with `--quantum-us` (1 to 1000000) and `--seed` (0 to 2147483647).
+
 ## Installation (Development)
 
 Requires **Python 3.11+**.
