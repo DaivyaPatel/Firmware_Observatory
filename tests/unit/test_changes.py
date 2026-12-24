@@ -179,3 +179,31 @@ def test_ingestion_compares_only_reported_sites():
     b.behaviors[0].comparisons = [999]
     with pytest.raises(ValueError, match="missing comparison"):
         compare_behaviors(a, b, cfg, other, [PAIR])
+
+
+def test_isr_vectors_and_changed_match():
+    def irq(pc, vector):
+        return site(pc, isr_reachable=True, reaching_vectors=[vector])
+
+    a = hw(irq(10, "USART2_IRQHandler"))
+    b = hw(irq(100, "USART2_IRQHandler"))
+    assert not classify(a, b, [PAIR])
+    (change,) = classify(a, b, [Match(10, 100, 0.8, "assignment")])
+    assert change.kind == Kind.ISR_FUNCTION_CHANGED and change.interrupt
+    (change,) = classify(a, hw(irq(100, "TIM2_IRQHandler")), [PAIR])
+    assert change.kind == Kind.ISR_REACHABILITY_CHANGED
+    assert not classify(hw(site(10, reaching_vectors=["Reset_Handler"])), hw(site(100)), [PAIR])
+
+
+def test_error_branch_counts_require_named_error_fields():
+    def status(pc, fields):
+        return site(
+            pc, read=True, bitfields_tested=fields, branch_addresses=[pc + 2], controls_branch=True
+        )
+
+    old = hw(status(10, ["RXNE", "ORE"]))
+    assert not classify(old, hw(status(100, ["RXNE", "ORE"])), [PAIR])
+    (change,) = classify(old, hw(status(100, ["RXNE"])), [PAIR])
+    assert change.kind == Kind.ERROR_BRANCH_REMOVED
+    assert change.old_checks == ((12, "ORE"),) and not change.new_checks
+    assert not classify(hw(status(10, ["RXNE"])), hw(site(100, read=True)), [PAIR])
