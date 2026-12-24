@@ -1,0 +1,11 @@
+schema_version: "1.0"
+setup: {seed: 1, quantum_us: 100, usart2_model: stock}
+max_virtual_ms: 5
+max_instructions: 500000
+timeline:
+  - {action: delay_ms, duration: 1}
+  # Reject a length one above capacity. Retry well before the parser timeout.
+  - {action: send_bytes, uart: usart2, data: [0xaa, 65]}
+  - {action: delay_ms, duration: 2}
+  - {action: send_bytes, uart: usart2, data: [0xaa, 0, 1, 7]}
+  - {action: delay_ms, duration: 2}
