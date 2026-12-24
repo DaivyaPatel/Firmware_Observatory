@@ -1,0 +1,14 @@
+schema_version: "1.0"
+setup: {seed: 1, quantum_us: 100, usart2_model: gateway}
+max_virtual_ms: 5
+max_instructions: 500000
+timeline:
+  - {action: delay_ms, duration: 1}
+  # Defer IRQ 38 until both frames arrive, then allow service before retrying.
+  - {action: set_usart2_irq, enabled: false}
+  - {action: send_bytes, uart: usart2, data: [0x41, 0x42]}
+  - {action: delay_ms, duration: 1}
+  - {action: set_usart2_irq, enabled: true}
+  - {action: delay_ms, duration: 1}
+  - {action: send_bytes, uart: usart2, data: [0xaa, 0, 1, 7]}
+  - {action: delay_ms, duration: 2}

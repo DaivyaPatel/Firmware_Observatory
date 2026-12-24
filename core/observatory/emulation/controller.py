@@ -73,6 +73,7 @@ class Controller:
         elif usart2_model != "stock":
             raise ValueError("unknown USART2 model")
         self._commands: list[str] = []
+        self._usart2_model = usart2_model
         self._times = [0]
 
     def send_bytes(self, uart: str, data: bytes) -> None:
@@ -82,6 +83,14 @@ class Controller:
         if not isinstance(data, bytes) or not data:
             raise ValueError("expected nonempty UART bytes")
         self._commands.extend(f"{uart} WriteChar 0x{byte:02X}" for byte in data)
+        self._checkpoint()
+
+    def set_usart2_irq(self, enabled: bool) -> None:
+        """Change only IRQ 38 via NVIC ISER1 or ICER1 on the gateway platform."""
+        if self._usart2_model != "gateway" or type(enabled) is not bool:
+            raise ValueError("USART2 IRQ control requires the gateway model and a boolean")
+        register = "0xE000E104" if enabled else "0xE000E184"
+        self._commands.append(f"sysbus WriteDoubleWord {register} 0x40")
         self._checkpoint()
 
     def set_gpio(self, port: str, pin: int, high: bool) -> None:

@@ -178,6 +178,10 @@ Scenario YAML remains at version 1.0.
 The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
 sends command 1 with an empty payload and CRC-8. The gateway acknowledges
 acceptance by toggling PD12. It does not echo bytes over UART.
+The [regression library](emulation/scenarios) also covers timeout,
+oversized-length rejection and overrun recovery. Each ends with the
+baseline frame. The gateway-only `set_usart2_irq` action disables or
+enables NVIC IRQ 38 so two bytes can arrive before service.
 
 ## Installation (Development)
 

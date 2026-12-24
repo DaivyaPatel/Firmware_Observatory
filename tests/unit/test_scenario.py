@@ -98,3 +98,23 @@ def test_library_timelines_fit_declared_budgets(path):
 
     spec = ScenarioSpec.load(path)
     assert sum(step.duration for step in spec.timeline if isinstance(step, Delay)) > 0
+
+
+def test_overrun_requires_gateway_and_restores_irq(monkeypatch):
+    from observatory.emulation.controller import Controller
+    from observatory.emulation.scenario import Usart2Irq
+
+    spec = ScenarioSpec.load(EXAMPLE.with_name("uart_overrun_recovery.yaml"))
+    with pytest.raises(ValueError, match="gateway"):
+        ScenarioSpec.model_validate(spec.model_dump() | {"setup": {}})
+    monkeypatch.setattr("observatory.emulation.controller.boot_script", lambda *a, **kw: "")
+    controller = Controller(
+        Path("profiles/stm32f407vg.yaml"), Path("unused"), usart2_model="gateway"
+    )
+    for step in spec.timeline:
+        if isinstance(step, Usart2Irq):
+            controller.set_usart2_irq(step.enabled)
+    assert [cmd for cmd in controller._commands if cmd.startswith("sysbus Write")] == [
+        "sysbus WriteDoubleWord 0xE000E184 0x40",
+        "sysbus WriteDoubleWord 0xE000E104 0x40",
+    ]

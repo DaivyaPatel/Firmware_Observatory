@@ -46,7 +46,12 @@ class Gpio(_StrictModel):
     high: bool
 
 
-Event = Annotated[Delay | Uart | Gpio, Field(discriminator="action")]
+class Usart2Irq(_StrictModel):
+    action: Literal["set_usart2_irq"]
+    enabled: bool
+
+
+Event = Annotated[Delay | Uart | Gpio | Usart2Irq, Field(discriminator="action")]
 
 
 class ScenarioSpec(_StrictModel):
@@ -58,6 +63,10 @@ class ScenarioSpec(_StrictModel):
 
     @model_validator(mode="after")
     def check_limits(self) -> Self:
+        if self.setup.usart2_model != "gateway" and any(
+            isinstance(e, Usart2Irq) for e in self.timeline
+        ):
+            raise ValueError("USART2 IRQ control requires the gateway model")
         total = sum(e.duration for e in self.timeline if isinstance(e, Delay))
         if total > self.max_virtual_ms:
             raise ValueError("timeline exceeds virtual duration")
@@ -146,6 +155,8 @@ def run_scenario(
             controller.delay_ms(event.duration)
         elif isinstance(event, Uart):
             controller.send_bytes(event.uart, bytes(event.data))
+        elif isinstance(event, Usart2Irq):
+            controller.set_usart2_irq(event.enabled)
         else:
             controller.set_gpio(event.port, event.pin, event.high)
     assumptions = EmulatorAssumptions.for_model(spec.setup.usart2_model, profile)
