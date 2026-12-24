@@ -8,12 +8,15 @@ from pydantic import BaseModel, ConfigDict
 
 from observatory.diff.matching import Match
 from observatory.driver_analysis.hardware import HardwareAccessRecord, HardwareInteractions
-from observatory.ghidra_bridge.pcode import Address
+from observatory.ghidra_bridge.pcode import Address, BitWrite, ConstantWrite
 
 
 class Kind(StrEnum):
     WRITE_ADDED = "WRITE_ADDED"
     WRITE_REMOVED = "WRITE_REMOVED"
+    STATUS_MASK_CHANGED = "STATUS_MASK_CHANGED"
+    CONTROL_MASK_CHANGED = "CONTROL_MASK_CHANGED"
+    WRITE_VALUE_CHANGED = "WRITE_VALUE_CHANGED"
 
 
 class Finding(BaseModel):
@@ -44,6 +47,17 @@ def _group(hardware: HardwareInteractions) -> dict[int, Sites]:
     return by_function
 
 
+def _write_bits(record: HardwareAccessRecord) -> tuple[str, int] | None:
+    source = record.store_source
+    if isinstance(source, BitWrite):
+        return source.kind, source.mask
+    if isinstance(source, ConstantWrite):
+        return source.kind, source.value
+    if record.modified_mask is not None:
+        return record.access_type, record.modified_mask
+    return None
+
+
 def classify(
     left: HardwareInteractions, right: HardwareInteractions, matches: Iterable[Match]
 ) -> list[Finding]:
@@ -65,5 +79,36 @@ def classify(
                 kind = Kind.WRITE_ADDED if len(updated) > len(writes) else Kind.WRITE_REMOVED
                 findings.append(
                     Finding(kind=kind, left=m.left, right=m.right, before=writes, after=updated)
+                )
+            else:
+                for x, y in zip(writes, updated, strict=True):
+                    old_bits, new_bits = _write_bits(x), _write_bits(y)
+                    if old_bits is None or new_bits is None or old_bits == new_bits:
+                        continue
+                    kind = (
+                        Kind.WRITE_VALUE_CHANGED
+                        if old_bits[0] == new_bits[0] == "CONST_WRITE"
+                        else Kind.CONTROL_MASK_CHANGED
+                    )
+                    findings.append(
+                        Finding(kind=kind, left=m.left, right=m.right, before=(x,), after=(y,))
+                    )
+            # Compare the set of tested masks so repeated polls and layout changes are neutral.
+            reads = tuple(r for r in previous if r.access_type == "READ")
+            rereads = tuple(r for r in current if r.access_type == "READ")
+            if (
+                reads
+                and rereads
+                and {r.tested_mask for r in reads if r.tested_mask}
+                != {r.tested_mask for r in rereads if r.tested_mask}
+            ):
+                findings.append(
+                    Finding(
+                        kind=Kind.STATUS_MASK_CHANGED,
+                        left=m.left,
+                        right=m.right,
+                        before=reads,
+                        after=rereads,
+                    )
                 )
     return findings

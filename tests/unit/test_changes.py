@@ -60,3 +60,32 @@ def test_reject_incompatible_evidence():
         classify(hw(), hw(), [PAIR, PAIR])
     with pytest.raises(ValueError, match="SVD"):
         classify(hw(), hw().model_copy(update={"svd_sha256": "d" * 64}), [PAIR])
+
+
+def test_status_masks_ignore_repeated_reads():
+    a = hw(site(10, read=True, tested_mask=32), site(12, read=True, tested_mask=32))
+    assert not classify(a, hw(site(100, read=True, tested_mask=32)), [PAIR])
+    (result,) = classify(a, hw(site(100, read=True, tested_mask=40)), [PAIR])
+    assert result.kind == Kind.STATUS_MASK_CHANGED
+
+
+def test_rmw_direction_and_constant_values():
+    def bits(pc, kind):
+        return site(
+            pc,
+            access_type="RMW",
+            modified_mask=8,
+            store_source=dict(kind=kind, mask=8, load_instruction=pc - 2, load_sequence=1),
+        )
+
+    old = hw(bits(12, "RMW_SET_BITS"))
+    assert not classify(old, hw(bits(102, "RMW_SET_BITS")), [PAIR])
+    (result,) = classify(old, hw(bits(102, "RMW_CLEAR_BITS")), [PAIR])
+    assert result.kind == Kind.CONTROL_MASK_CHANGED
+    assert not classify(old, hw(site(100, store_source=dict(kind="DYNAMIC_WRITE"))), [PAIR])
+    (change,) = classify(
+        hw(site(10, store_source=dict(kind="CONST_WRITE", value=1))),
+        hw(site(100, store_source=dict(kind="CONST_WRITE", value=0))),
+        [PAIR],
+    )
+    assert change.kind == Kind.WRITE_VALUE_CHANGED
