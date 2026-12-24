@@ -15,3 +15,17 @@ peripheral implementations and a halted CPU. Results below use Renode 1.17.1.
 specifies retention of the unread byte on overrun, loss of the new byte and
 clearing ORE by reading SR followed by DR. Stock queue behavior cannot verify
 that recovery sequence.
+
+## Gateway USART2
+
+Set `usart2_model: gateway` under scenario `setup` to replace USART2 only.
+Renode compiles `GatewayUsart.cs` on load. The model schedules complete
+8N1 frames at 16 MHz with oversampling by 16. BRR 139 gives 86,875 ns
+per character. Incoming bytes wait on the simulated wire. Only one unread
+byte fits in DR. When RXNE is set, the next completed frame sets ORE
+and its byte is discarded. DR alone clears RXNE. SR followed by DR also
+clears ORE. The model supports RXNEIE and overrun interrupts on IRQ 38.
+It does not simulate FE, noise, parity, DMA, idle detection or TX timing.
+
+Set `RENODE_EXE` to the Renode executable or put it on PATH to run
+`pytest tests/integration/test_gateway_usart.py` with the register probe.

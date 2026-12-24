@@ -168,6 +168,10 @@ JSON output includes input hashes, the schedule and measured virtual time,
 instruction count and PC at boot and after each step. These checkpoints
 verify replay timing. Peripheral behavior needs separate assertions.
 
+Set `setup.usart2_model` to `gateway` for the STM32F407VG single-byte
+receiver with overrun handling. The default is `stock`. See the
+[peripheral checks](emulation/peripherals/README.md) for the model scope.
+
 ## Installation (Development)
 
 Requires **Python 3.11+**.

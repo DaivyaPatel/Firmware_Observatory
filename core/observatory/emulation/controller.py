@@ -4,8 +4,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 from observatory.emulation.boot import _monitor_path, boot_script
+from observatory.svd.profile import load_target_profile
 from observatory.worker import WorkerRunner
 
 _SAMPLE = """python "print('FO_TIME %s' % self.Machine.LocalTimeSource.ElapsedVirtualTime.Ticks)"
@@ -13,6 +15,22 @@ cpu ExecutedInstructions
 cpu PC"""
 _RECORD = re.compile(r"^FO_TIME (\d+)\s+(0x[\da-fA-F]+)\s+(0x[\da-fA-F]+)$", re.MULTILINE)
 CPU_MIPS = 100
+UsartModel = Literal["stock", "gateway"]
+
+
+def gateway_usart_script(profile: Path) -> str:
+    """Replace only USART2 on the supported STM32F407VG platform."""
+    target = load_target_profile(profile)
+    if target.name != "stm32f407vg" or not target.renode_repl_path:
+        raise ValueError("gateway USART2 requires the stm32f407vg profile")
+    platform = (profile.parent / target.renode_repl_path).resolve()
+    source = platform.parent.parent / "peripherals" / "GatewayUsart.cs"
+    return (
+        f"include {_monitor_path(source)}\n"
+        "sysbus Unregister sysbus.usart2\n"
+        'machine LoadPlatformDescriptionFromString "usart2: UART.GatewayUsart '
+        '@ sysbus <0x40004400, +0x100> { IRQ -> nvic@38 }"\n'
+    )
 
 
 class BudgetExceeded(RuntimeError):
@@ -38,6 +56,7 @@ class Controller:
         quantum_us: int = 100,
         max_virtual_ms: int = 1000,
         max_instructions: int = 100_000_000,
+        usart2_model: UsartModel = "stock",
     ):
         for limit in (max_virtual_ms, max_instructions):
             if type(limit) is not int or limit <= 0:
@@ -45,6 +64,10 @@ class Controller:
         self._max_virtual_ms = max_virtual_ms
         self._max_instructions = max_instructions
         self._boot = boot_script(profile, firmware, seed=seed, quantum_us=quantum_us)
+        if usart2_model == "gateway":
+            self._boot += gateway_usart_script(profile)
+        elif usart2_model != "stock":
+            raise ValueError("unknown USART2 model")
         self._commands: list[str] = []
         self._times = [0]
 

@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from observatory.emulation.controller import CPU_MIPS, Controller, Sample
+from observatory.emulation.controller import CPU_MIPS, Controller, Sample, UsartModel
 from observatory.loader.provenance import hash_binary
 from observatory.svd.profile import load_target_profile
 
@@ -16,6 +16,7 @@ class _StrictModel(BaseModel):
 
 
 class Setup(_StrictModel):
+    usart2_model: UsartModel = "stock"
     seed: int = Field(default=1, ge=0, le=0x7FFFFFFF)
     quantum_us: int = Field(default=100, ge=1, le=1000000)
 
@@ -89,6 +90,7 @@ def run_scenario(
         quantum_us=spec.setup.quantum_us,
         max_virtual_ms=spec.max_virtual_ms,
         max_instructions=spec.max_instructions,
+        usart2_model=spec.setup.usart2_model,
     )
     for event in spec.timeline:
         if isinstance(event, Delay):
