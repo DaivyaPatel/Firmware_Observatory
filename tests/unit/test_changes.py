@@ -220,3 +220,112 @@ def test_interrupt_context_promotes_config_review():
         classify(hw(), hw(site(100, isr_reachable=True, reaching_vectors=["IRQ_1"])), [PAIR])
     )
     assert ranked[0].finding.kind == Kind.WRITE_ADDED and ranked[0].score > 90
+
+
+def test_static_diff_cli_preserves_ambiguity_and_requires_instruction_evidence():
+    import json
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from typer.testing import CliRunner
+
+    from observatory.cli import app
+    from observatory.diff.static import StaticDiff
+
+    with TemporaryDirectory(dir=Path.cwd()) as directory:
+        root = Path(directory)
+        matches = root / "matches.json"
+        comparison = dict(
+            schema_version="1.0",
+            left_sha256="a" * 64,
+            right_sha256="d" * 64,
+            hardware_context=True,
+            threshold=0.58,
+            margin=0.04,
+            top_k=3,
+            matches=[dict(left=10, right=100, score=0.8, method="assignment")],
+            unmatched_left=[],
+            unmatched_right=[200],
+            ambiguous=[
+                dict(
+                    side="left",
+                    entry=20,
+                    candidates=[
+                        dict(entry=100, similarity=0.7, delta=0.0, evidence="POSSIBLE_INLINE")
+                    ],
+                )
+            ],
+        )
+        matches.write_text(json.dumps(comparison), encoding="utf-8")
+        args = ["static-diff", str(matches)]
+        for name, entry, digest in [("old", 10, "a" * 64), ("new", 100, "d" * 64)]:
+            folder = root / name
+            folder.mkdir()
+            cfg = folder / "ProgramCFG.json"
+            args.append(str(cfg))
+            functions = [
+                dict(
+                    entry=i,
+                    name="fixture",
+                    size=2,
+                    auto_named=False,
+                    stack_frame_size=0,
+                    blocks=[
+                        dict(start=i, end=i + 1, instructions=[dict(address=i, mnemonic="str")])
+                    ],
+                )
+                for i in (entry, entry * 2)
+            ]
+            cfg.write_text(
+                json.dumps(
+                    dict(
+                        program_name=name,
+                        binary_sha256=digest,
+                        profile_sha256="b" * 64,
+                        ghidra_function_count=2,
+                        functions=functions,
+                    )
+                ),
+                encoding="utf-8",
+            )
+            hardware = hw(site(10)) if name == "old" else hw()
+            hardware.binary_sha256 = digest
+            (folder / "HardwareInteractions.json").write_text(
+                hardware.model_dump_json(by_alias=True), encoding="utf-8"
+            )
+            (folder / "DriverBehaviors.json").write_text(
+                json.dumps(
+                    dict(
+                        binary_sha256=digest,
+                        profile_sha256="b" * 64,
+                        svd_sha256="c" * 64,
+                        behaviors=[],
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+        runner = CliRunner()
+        result = runner.invoke(app, args)
+        assert result.exit_code == 0, result.output
+        output = root / "StaticDiff.json"
+        raw = output.read_bytes()
+        report = StaticDiff.model_validate_json(raw)
+        assert report.comparison.unmatched_right == [200]
+        assert report.comparison.ambiguous[0].entry == 20
+        (change,) = report.changes
+        assert change.finding.kind == Kind.WRITE_REMOVED
+        assert change.finding.before[0].register_name == "SR"
+        assert change.old_instructions[0].mnemonic == "str" and not change.new_instructions
+        invalid = json.loads(raw)
+        invalid["changes"][0]["old_instructions"] = []
+        with pytest.raises(ValueError, match="instruction evidence mismatch"):
+            StaticDiff.model_validate_json(json.dumps(invalid))
+        (root / "old" / "HardwareInteractions.json").write_text(
+            hw(site(12)).model_dump_json(by_alias=True), encoding="utf-8"
+        )
+        assert "missing CFG instruction" in runner.invoke(app, args).output
+        comparison["unmatched_left"] = [10]
+        matches.write_text(json.dumps(comparison), encoding="utf-8")
+        assert "function coverage" in runner.invoke(app, args).output
+        assert output.read_bytes() == raw

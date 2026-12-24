@@ -274,3 +274,31 @@ def testing_queue(
         typer.echo(f"Cannot create testing queue: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Wrote {len(queue.items)} regression checks to {destination}")
+
+
+@app.command("static-diff")
+def static_diff(
+    matches: Path,
+    left_cfg: Path,
+    right_cfg: Path,
+    left_reports: Path | None = None,
+    right_reports: Path | None = None,
+    output: Path | None = None,
+) -> None:
+    """Export static changes and supporting instructions for confirmed function pairs."""
+    from observatory.diff.static import export_static_diff
+
+    destination = output or matches.with_name("StaticDiff.json")
+    try:
+        report = export_static_diff(
+            matches,
+            left_cfg,
+            right_cfg,
+            destination,
+            left_reports=left_reports,
+            right_reports=right_reports,
+        )
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Cannot create static diff: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Wrote {len(report.changes)} static changes to {destination}")

@@ -342,18 +342,26 @@ The structural threshold defaults to 0.58. Close alternatives within
 Each delta is the difference from the best candidate on that side.
 Fragment coverage suggests possible compiler transformations without proving them.
 
-### Regression test queue
+### Static comparison and regression tests
 
 Save the JSON from `match-functions` as `matches.json`, then run
 
 ```bash
+observatory static-diff matches.json old/ProgramCFG.json new/ProgramCFG.json
 observatory testing-queue matches.json old/ProgramCFG.json new/ProgramCFG.json
 ```
 
 Each CFG directory should contain `HardwareInteractions.json` and
 `DriverBehaviors.json`. Use `--left-reports` and `--right-reports` for separate
-directories. The command writes `TestingPriorityQueue.json` beside the match
-file. Only confirmed function pairs participate. Scores order regression
+directories. Both commands write beside the match file by default.
+
+`StaticDiff.json` preserves confirmed pairs, unmatched functions and ambiguous
+candidates. Only confirmed pairs contribute hardware findings. Each finding
+includes the source accesses and corresponding CFG instructions. Register
+names and fields come from the hardware reports identified by the SVD digest.
+An absent observation does not establish a runtime behavior change.
+
+`TestingPriorityQueue.json` also includes structural differences. Scores order regression
 checks by interrupt context, polling and error handling, input comparisons,
 configuration and structural changes. Scenario and mutator names are suggestions.
 Missing static evidence can reflect compiler or analysis differences.
