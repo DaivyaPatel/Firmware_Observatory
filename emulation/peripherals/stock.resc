@@ -1,0 +1,35 @@
+# Run from the repository root on a fresh monitor. Keep the CPU halted to
+# prevent firmware from servicing RXNE between writes.
+mach create
+machine LoadPlatformDescription @emulation/platforms/stm32f407vg.repl
+cpu IsHalted true
+sysbus WriteDoubleWord 0x40004408 139
+sysbus WriteDoubleWord 0x4000440c 0x2024
+sysbus WriteDoubleWord 0x40004414 1
+usart2 WriteChar 0x41
+usart2 WriteChar 0x42
+emulation RunFor "0.001"
+sysbus ReadDoubleWord 0x40004400
+sysbus ReadDoubleWord 0x40004404
+sysbus ReadDoubleWord 0x40004400
+sysbus ReadDoubleWord 0x40004404
+sysbus ReadDoubleWord 0x40004400
+# TIM2 at 16 MHz with PSC = 15999.
+sysbus WriteDoubleWord 0x40000028 15999
+sysbus WriteDoubleWord 0x4000002c 0xffffffff
+sysbus WriteDoubleWord 0x40000014 1
+sysbus WriteDoubleWord 0x40000010 0
+sysbus WriteDoubleWord 0x40000024 0
+sysbus WriteDoubleWord 0x40000000 1
+emulation RunFor "0.005"
+sysbus ReadDoubleWord 0x40000024
+# Start, unlock, configure and refresh the independent watchdog.
+sysbus WriteDoubleWord 0x40003000 0xcccc
+sysbus WriteDoubleWord 0x40003000 0x5555
+sysbus WriteDoubleWord 0x40003004 3
+sysbus WriteDoubleWord 0x40003008 1999
+sysbus ReadDoubleWord 0x4000300c
+sysbus ReadDoubleWord 0x40003004
+sysbus ReadDoubleWord 0x40003008
+sysbus WriteDoubleWord 0x40003000 0xaaaa
+echo "audit complete"
