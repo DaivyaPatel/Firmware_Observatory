@@ -175,6 +175,10 @@ Execution log schema 1.1 includes `emulator_assumptions` with receiver
 semantics, limitations and the custom C# source digest when enabled.
 Scenario YAML remains at version 1.0.
 
+The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
+sends command 1 with an empty payload and CRC-8. The gateway acknowledges
+acceptance by toggling PD12. It does not echo bytes over UART.
+
 ## Installation (Development)
 
 Requires **Python 3.11+**.

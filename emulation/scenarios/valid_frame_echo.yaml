@@ -1,0 +1,9 @@
+schema_version: "1.0"
+setup: {seed: 1, quantum_us: 100, usart2_model: stock}
+max_virtual_ms: 3
+max_instructions: 300000
+timeline:
+  - {action: delay_ms, duration: 1}
+  # Sync, empty payload, command 1 and CRC-8. Acceptance toggles PD12.
+  - {action: send_bytes, uart: usart2, data: [0xaa, 0, 1, 7]}
+  - {action: delay_ms, duration: 2}
