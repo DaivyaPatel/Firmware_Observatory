@@ -302,3 +302,29 @@ def static_diff(
         typer.echo(f"Cannot create static diff: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Wrote {len(report.changes)} static changes to {destination}")
+
+
+@app.command("renode-boot")
+def renode_boot(profile: Path, firmware: Path, output: Path | None = None) -> None:
+    """Generate a paused Renode boot script from the Cortex-M reset vectors."""
+    from yaml import YAMLError
+
+    from observatory.emulation.boot import boot_script
+
+    destination = output or firmware.with_suffix(".resc")
+    try:
+        if destination.suffix.lower() != ".resc" or destination.resolve() in {
+            profile.resolve(),
+            firmware.resolve(),
+        }:
+            raise ValueError("choose a separate .resc output file")
+        script = boot_script(profile, firmware)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+            staged = Path(directory) / "boot.resc"
+            staged.write_text(script, encoding="utf-8", newline="\n")
+            staged.replace(destination)
+    except (ValueError, OSError, UnsupportedTargetError, YAMLError) as exc:
+        typer.echo(f"Cannot generate boot script: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Wrote {destination}")

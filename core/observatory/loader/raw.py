@@ -19,7 +19,7 @@ class RawImage:
     provenance: BinaryProvenance
 
 
-def _default_flash(profile: TargetProfile) -> MemoryRegion:
+def default_flash(profile: TargetProfile) -> MemoryRegion:
     regions = profile.regions_of_kind("flash")
     named = [region for region in regions if region.name.lower() == "flash"]
     if len(named) == 1:
@@ -44,7 +44,7 @@ def load_bin(
     if len(data) > max_size:
         raise ValueError(f"binary exceeds maximum size of {max_size} bytes")
 
-    address = _default_flash(profile).base if load_addr is None else load_addr
+    address = default_flash(profile).base if load_addr is None else load_addr
     if not 0 <= address <= 0xFFFF_FFFF:
         raise ValueError("load_addr must be a 32-bit unsigned address")
     end = address + len(data) - 1

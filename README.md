@@ -129,7 +129,21 @@ Invalid configuration or a stuck update flag enters the default trap. An
 already-started watchdog then resets the device.
 Versioned defaults are retained in the flash `.gateway_config` section and copied
 to `gateway_settings` in RAM at boot. Changes to RAM configuration are volatile.
-Renode boot, UART, timer and watchdog peripheral validation remain pending.
+Renode 1.17.1 boots the v1.0 O2 ELF and stripped BIN with matching reset
+registers and matching PC and SP after 1 ms of virtual time. Its USART2 model
+reports an unhandled EIE write. UART, timer and watchdog validation remain pending.
+
+### Renode boot scripts
+
+```bash
+observatory renode-boot profiles/stm32f407vg.yaml corpus/sensor_gateway/build/gateway.elf --output artifacts/boot.resc
+```
+
+Use an ARM ELF or a raw `.bin` linked for main flash. The generator checks the
+initial stack pointer and Thumb reset address against the profile and loaded
+bytes. The script uses absolute paths and leaves the CPU paused. Regenerate
+it when the image or platform changes. In the Renode monitor, run
+`include @artifacts/boot.resc` from the repository root, then `start`.
 
 ## Installation (Development)
 
