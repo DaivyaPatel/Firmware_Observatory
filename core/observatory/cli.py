@@ -246,3 +246,31 @@ def compare_functions(
             indent=2,
         )
     )
+
+
+@app.command("testing-queue")
+def testing_queue(
+    matches: Path,
+    left_cfg: Path,
+    right_cfg: Path,
+    left_reports: Path | None = None,
+    right_reports: Path | None = None,
+    output: Path | None = None,
+) -> None:
+    """Suggest regression checks for confirmed matches using the two builds' reports."""
+    from observatory.diff.queue import export_queue
+
+    destination = output or matches.with_name("TestingPriorityQueue.json")
+    try:
+        queue = export_queue(
+            matches,
+            left_cfg,
+            right_cfg,
+            destination,
+            left_reports=left_reports,
+            right_reports=right_reports,
+        )
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Cannot create testing queue: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Wrote {len(queue.items)} regression checks to {destination}")
