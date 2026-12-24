@@ -1,0 +1,77 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+from typer.testing import CliRunner
+
+from observatory.cli import app
+from observatory.emulation.scenario import ExecutionLog, ScenarioSpec
+from observatory.worker import WorkerResult, WorkerRunner
+
+EXAMPLE = Path("emulation/scenarios/gateway_smoke.yaml")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"max_virtual_ms": 4},
+        {"max_instructions": 499999},
+        {"max_virtual_ms": True},
+        {"setup": {"seed": -1}},
+        {"setup": {"quantum_us": 0}},
+        {"setup": {"unknown": 1}},
+        {"timeline": []},
+        {"schema_version": "2.0"},
+        {"timeline": [dict(action="send_bytes", uart="usart2", data=[256])]},
+        {"timeline": [dict(action="delay_ms", duration=0)]},
+        {"timeline": [dict(action="set_gpio", port="gpioPortA", pin=2, high=1)]},
+        {"timeline": [dict(action="quit")]},
+    ],
+)
+def test_spec_rejects_invalid_timelines(change):
+    spec = ScenarioSpec.load(EXAMPLE)
+    with pytest.raises(ValueError):
+        ScenarioSpec.model_validate(spec.model_dump() | change)
+
+
+def test_cli_logs_actual_samples_and_preserves_event_order(monkeypatch):
+    def run(self, command, *, timeout_s):
+        assert command[0] == "test-renode" and timeout_s == 15
+        script = Path(command[-1].split("@")[1].split(";")[0].replace("\\ ", " ")).read_text()
+        assert (
+            script.index("OnGPIO 0 true")
+            < script.index("WriteChar 0xAA")
+            < script.index("OnGPIO 0 false")
+        )
+        samples = "".join(
+            f"FO_TIME {ms * 1000000}\n0x{ms * 50000:x}\n0x80000AA\n" for ms in (0, 1, 1, 1, 3, 3, 5)
+        )
+        return WorkerResult(
+            command=command,
+            exit_code=0,
+            duration_s=2,
+            stdout="[INFO] host\n" + samples + "FO_DONE\n",
+        )
+
+    monkeypatch.setattr(WorkerRunner, "run", run)
+    with TemporaryDirectory(dir=Path.cwd()) as directory:
+        firmware = Path(directory) / "test.bin"
+        firmware.write_bytes(bytes.fromhex("00000220 09000008 fee7"))
+        args = [
+            "run-scenario",
+            str(EXAMPLE),
+            "profiles/stm32f407vg.yaml",
+            str(firmware),
+            "--renode",
+            "test-renode",
+            "--timeout-s",
+            "15",
+        ]
+        result = CliRunner().invoke(app, args)
+        assert result.exit_code == 0, result.output
+        log = ExecutionLog.model_validate_json(result.stdout_bytes)
+        assert log.scenario == ScenarioSpec.load(EXAMPLE)
+        assert len(log.samples) == len(log.scenario.timeline) + 1
+        assert log.samples[-1].instructions == 250000
+        assert log.samples[-1].time_ns == 5000000
+        assert b"host" not in result.stdout_bytes

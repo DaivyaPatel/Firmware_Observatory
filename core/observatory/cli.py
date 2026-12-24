@@ -334,3 +334,22 @@ def renode_boot(
         typer.echo(f"Cannot generate boot script: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Wrote {destination}")
+
+
+@app.command("run-scenario")
+def scenario_command(
+    scenario: Path, profile: Path, firmware: Path, renode: str = "renode", timeout_s: float = 60
+) -> None:
+    """Run a YAML timeline and print a deterministic JSON execution log."""
+    from yaml import YAMLError
+
+    from observatory.emulation.scenario import ScenarioSpec, run_scenario
+
+    try:
+        result = run_scenario(
+            ScenarioSpec.load(scenario), profile, firmware, renode=renode, timeout_s=timeout_s
+        )
+    except (ValueError, OSError, RuntimeError, YAMLError) as exc:
+        typer.echo(f"Scenario failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(result.model_dump_json(indent=2))

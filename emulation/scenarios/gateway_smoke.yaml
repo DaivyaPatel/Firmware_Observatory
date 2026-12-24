@@ -1,0 +1,14 @@
+schema_version: "1.0"
+setup:
+  seed: 1
+  quantum_us: 100
+max_virtual_ms: 5
+max_instructions: 500000
+timeline:
+  - {action: delay_ms, duration: 1}
+  - {action: set_gpio, port: gpioPortA, pin: 0, high: true}
+  # Sync, zero payload length, command 1 and CRC-8.
+  - {action: send_bytes, uart: usart2, data: [0xaa, 0, 1, 7]}
+  - {action: delay_ms, duration: 2}
+  - {action: set_gpio, port: gpioPortA, pin: 0, high: false}
+  - {action: delay_ms, duration: 2}

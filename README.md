@@ -149,6 +149,25 @@ Use a fresh emulation for each run. The script sets the global virtual-time
 quantum to 100 microseconds and the random seed to 1 by default. Override
 these with `--quantum-us` (1 to 1000000) and `--seed` (0 to 2147483647).
 
+### Scenario replay
+
+```bash
+observatory run-scenario emulation/scenarios/gateway_smoke.yaml profiles/stm32f407vg.yaml corpus/sensor_gateway/build/gateway.bin
+```
+
+Supply `--renode PATH` if Renode is outside PATH. Each run starts a fresh
+headless monitor. The [example](emulation/scenarios/gateway_smoke.yaml)
+drives PA0 and USART2. Only `delay_ms` advances virtual time. A `send_bytes`
+step delivers one burst while paused. Use separate steps with delays for
+spaced bytes.
+
+The timeline must fit `max_virtual_ms` and `max_instructions`. The runner
+reserves 100,000 instructions per millisecond at 100 MIPS, even if the CPU
+sleeps. The independent wall-clock deadline (`--timeout-s`) defaults to 60 s.
+JSON output includes input hashes, the schedule and measured virtual time,
+instruction count and PC at boot and after each step. These checkpoints
+verify replay timing. Peripheral behavior needs separate assertions.
+
 ## Installation (Development)
 
 Requires **Python 3.11+**.
