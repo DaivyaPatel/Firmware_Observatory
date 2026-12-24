@@ -31,11 +31,11 @@ def _index(report: DriverBehaviorReport, cfg: ProgramCFG) -> Observations:
         access = behavior.accesses[0]
         if access.address is None or access.confidence != "EXACT":
             continue
-        if behavior.kind not in {"TIMEOUT_BOUNDED", "NO_EXIT_BOUND_IDENTIFIED"}:
+        if behavior.kind not in {"TIMEOUT_BOUNDED", "NO_EXIT_BOUND_IDENTIFIED", "RAM_INGESTION"}:
             continue
         if access.instruction not in instructions.get(access.function_address, {}):
             raise ValueError("driver access missing from CFG")
-        key = ("poll", access.address)
+        key = ("input" if behavior.kind == "RAM_INGESTION" else "poll", access.address)
         sites[access.function_address].setdefault(key, []).append(behavior)
     return Observations(sites, instructions)
 
@@ -51,6 +51,9 @@ def _instruction(code: dict[int, InstructionRecord], address: int, *, branch: bo
 
 
 def _checks(item: Behavior, code: dict[int, InstructionRecord]) -> Checks:
+    if item.kind == "RAM_INGESTION":
+        # These are reported comparison sites, not proof of a particular array bound.
+        return tuple((pc, _instruction(code, pc)) for pc in item.comparisons)
     if item.branch is None:
         raise ValueError("polling report lacks status branch")
     checks = [(item.branch, item.kind + " " + _instruction(code, item.branch, branch=True))]
@@ -84,7 +87,9 @@ def compare_behaviors(
                 if [s for _, s in before] != [s for _, s in after]:
                     result.append(
                         Finding(
-                            kind=Kind.POLLING_EXIT_CHANGED,
+                            kind=Kind.INGESTION_COMPARISON_CHANGED
+                            if key[0] == "input"
+                            else Kind.POLLING_EXIT_CHANGED,
                             left=m.left,
                             right=m.right,
                             before=tuple(first.accesses),

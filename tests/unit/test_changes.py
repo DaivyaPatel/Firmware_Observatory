@@ -155,3 +155,27 @@ def test_polling_evidence_compares_checks_not_addresses():
         assert change.old_checks != change.new_checks
     b.behaviors.clear()
     assert not compare_behaviors(a, b, cfg, other, [PAIR])
+
+
+def test_ingestion_compares_only_reported_sites():
+    from observatory.diff.behavior import compare_behaviors
+
+    a, cfg = reports(10)
+    b, other = reports(100)
+    for report, base, graph in ((a, 10, cfg), (b, 100, other)):
+        item = report.behaviors[0]
+        item.kind = "RAM_INGESTION"
+        item.branch = None
+        item.bounds = []
+        item.comparisons = [base + 4]
+        graph.functions[0].blocks[0].instructions[2].mnemonic = "cmp"
+    assert not compare_behaviors(a, b, cfg, other, [PAIR])
+    other.functions[0].blocks[0].instructions[2].constants = [2]
+    (change,) = compare_behaviors(a, b, cfg, other, [PAIR])
+    assert change.kind == Kind.INGESTION_COMPARISON_CHANGED
+    assert change.new_checks == ((104, "cmp 2"),)
+    b.behaviors[0].comparisons = []
+    assert compare_behaviors(a, b, cfg, other, [PAIR])[0].new_checks == ()
+    b.behaviors[0].comparisons = [999]
+    with pytest.raises(ValueError, match="missing comparison"):
+        compare_behaviors(a, b, cfg, other, [PAIR])
