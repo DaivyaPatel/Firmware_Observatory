@@ -159,3 +159,34 @@ def test_export_first_divergence_and_retry():
         assert stimulus.event.data == POLICY.valid
         assert runner.invoke(app, args + ["--output", str(a)]).exit_code == 2
         assert a.read_text() == left.model_dump_json()
+
+
+def test_gateway_recovery_canary_matches_baseline_and_requires_acknowledgement():
+    from observatory.emulation.scenario import Delay, Uart
+
+    scenarios = Path("emulation/scenarios")
+    baseline = ScenarioSpec.load(scenarios / "valid_frame_echo.yaml")
+    (canary,) = [s for s in baseline.timeline if isinstance(s, Uart)]
+    assert canary.data == [0xAA, 0, 1, 7]
+
+    for name in ("oversized_length", "truncated_frame_timeout"):
+        policy = Policy.load(Path("emulation/invariants") / f"{name}.yaml")
+        filename = "oversized_length_frame" if name == "oversized_length" else name
+        spec = ScenarioSpec.load(scenarios / f"{filename}.yaml")
+        first, retry = [s for s in spec.timeline if isinstance(s, Uart)]
+        assert first.data == policy.malformed and first.uart == policy.uart
+        assert retry == canary and retry.data == policy.valid
+        assert spec.timeline[-2] == retry
+        times = [0]
+        for step in spec.timeline:
+            times.append(times[-1] + (step.duration * 1000000 if isinstance(step, Delay) else 0))
+        assert times[-1] - times[-2] >= policy.response_ms * 1000000
+        replay = trace()
+        replay.scenario = spec
+        replay.samples = [Sample(t, 0, 0) for t in times]
+        check = "must_recover_after_malformed_frame"
+        assert evaluate(replay, policy)[check].status == "fail"
+        replay.events = TraceNormalizer.compress([event("gpio", times[-1])])
+        assert evaluate(replay, policy)[check].status == "pass"
+        replay.events.insert(0, TraceNormalizer.compress([event("gpio", times[1] + 1)])[0])
+        assert evaluate(replay, policy)[check].status == "fail"

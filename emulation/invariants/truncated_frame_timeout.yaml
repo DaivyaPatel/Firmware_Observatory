@@ -1,0 +1,11 @@
+schema_version: "1.0"
+uart: usart2
+malformed: [0xaa, 4, 1, 0x10]
+valid: [0xaa, 0, 1, 7]
+response_kind: gpio
+response_source: PD12
+response_value: 1
+response_ms: 2
+irq: 38
+window_ms: 1
+max_entries: 12
