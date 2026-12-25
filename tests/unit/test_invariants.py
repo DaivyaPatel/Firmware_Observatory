@@ -54,3 +54,40 @@ def test_missing_coverage_is_inconclusive():
     results = evaluate(t, POLICY.model_copy(update={"response_ms": 3}))
     assert results["no_isr_storm"].status == "inconclusive"
     assert results["must_recover_after_malformed_frame"].status == "inconclusive"
+
+
+def test_pair_reports_independent_failures_in_either_order():
+    from tempfile import TemporaryDirectory
+
+    from typer.testing import CliRunner
+
+    from observatory.cli import app
+    from observatory.emulation.invariants import InvariantReport
+
+    good = trace(event("gpio", 4000000))
+    bad = trace(*(event("isr", i, 38, "IRQ38") for i in range(13)))
+    bad.binary_sha256 = "c" * 64
+    with TemporaryDirectory(dir=Path.cwd()) as folder:
+        a, b = Path(folder) / "a.json", Path(folder) / "b.json"
+        a.write_text(good.model_dump_json(), encoding="utf-8")
+        b.write_text(bad.model_dump_json(), encoding="utf-8")
+
+        def run(first, second):
+            result = CliRunner().invoke(
+                app,
+                [
+                    "check-invariants",
+                    "emulation/invariants/oversized_length.yaml",
+                    str(first),
+                    str(second),
+                ],
+            )
+            assert result.exit_code == 1, result.output
+            return InvariantReport.model_validate_json(result.stdout_bytes)
+
+        forward = run(a, b)
+        reverse = run(b, a)
+        assert forward.left == reverse.right and forward.right == reverse.left
+        assert all(r.status == "pass" for r in forward.left.outcomes.values())
+        assert forward.right.outcomes["no_isr_storm"].status == "fail"
+        assert forward.right.outcomes["must_recover_after_malformed_frame"].status == "fail"

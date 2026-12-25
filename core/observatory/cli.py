@@ -377,3 +377,29 @@ def normalize_trace(log: Path) -> None:
         typer.echo(f"Cannot normalize trace: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(result.model_dump_json(indent=2))
+
+
+@app.command("check-invariants")
+def check_invariants(policy: Path, left: Path, right: Path) -> None:
+    """Check two normalized traces independently against a YAML policy."""
+    from yaml import YAMLError
+
+    from observatory.emulation.invariants import Policy, evaluate_pair
+    from observatory.emulation.normalize import ObservableTrace
+
+    try:
+        report = evaluate_pair(
+            ObservableTrace.model_validate_json(left.read_bytes()),
+            ObservableTrace.model_validate_json(right.read_bytes()),
+            Policy.load(policy),
+        )
+    except (OSError, ValueError, YAMLError) as exc:
+        typer.echo(f"Cannot check invariants: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(report.model_dump_json(indent=2))
+    if any(
+        outcome.status != "pass"
+        for side in (report.left, report.right)
+        for outcome in side.outcomes.values()
+    ):
+        raise typer.Exit(code=1)

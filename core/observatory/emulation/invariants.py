@@ -115,3 +115,29 @@ def evaluate(trace: ObservableTrace, policy: Policy) -> dict[str, Outcome]:
             default=Outcome(status="inconclusive"),
         )
     return results
+
+
+class FirmwareChecks(BaseModel):
+    binary_sha256: str
+    profile_sha256: str
+    outcomes: dict[str, Outcome]
+
+
+class InvariantReport(BaseModel):
+    schema_version: Literal["1.0"] = "1.0"
+    policy: Policy
+    left: FirmwareChecks
+    right: FirmwareChecks
+
+
+def evaluate_pair(left: ObservableTrace, right: ObservableTrace, policy: Policy) -> InvariantReport:
+    """Both sides use the same rules and their own stimulus times and evidence."""
+
+    def check(trace: ObservableTrace) -> FirmwareChecks:
+        return FirmwareChecks(
+            binary_sha256=trace.binary_sha256,
+            profile_sha256=trace.profile_sha256,
+            outcomes=evaluate(trace, policy),
+        )
+
+    return InvariantReport(policy=policy, left=check(left), right=check(right))

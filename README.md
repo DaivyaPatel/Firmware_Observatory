@@ -200,6 +200,20 @@ comes from the CPU counter. Pass `--measure-wall-clock` to `run-scenario`
 to include elapsed host milliseconds since hook setup in `wall_clock_ms`.
 Host timing varies across replays. Unavailable measurements are null.
 
+### Behavioral checks
+
+```bash
+observatory check-invariants emulation/invariants/oversized_length.yaml a.trace.json b.trace.json
+```
+
+Supply normalized traces from the oversized-length scenario. Each side
+uses its own timeline. The example requires PD12 high within 2 virtual ms
+of the valid retry, rejects an early acknowledgement, and allows at most
+12 USART2 entries per sliding millisecond. Faults and resets fail the
+policy. Missing IRQ coverage or insufficient response time can produce
+an inconclusive result. Exit codes are 0 for all passes, 1 for failed or
+inconclusive checks and 2 for invalid input.
+
 The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
 sends command 1 with an empty payload and CRC-8. The gateway acknowledges
 acceptance by toggling PD12. It does not echo bytes over UART.
