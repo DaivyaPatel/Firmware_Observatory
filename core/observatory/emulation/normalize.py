@@ -65,6 +65,7 @@ class TraceNormalizer:
             profile_sha256=log.profile_sha256,
             cpu_mips=log.cpu_mips,
             scenario=log.scenario,
+            captured_irqs=log.captured_irqs,
             samples=log.samples,
             emulator_assumptions=log.emulator_assumptions,
             events=self.compress(log.events),

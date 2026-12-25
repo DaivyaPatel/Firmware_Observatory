@@ -1,0 +1,117 @@
+"""Evaluate a declarative policy against one normalized execution trace."""
+
+from collections import deque
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+from observatory.emulation.normalize import ObservableTrace
+from observatory.emulation.scenario import Uart
+
+
+class Policy(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    schema_version: Literal["1.0"]
+    uart: str
+    response_kind: Literal["gpio", "uart_tx"]
+    response_source: str
+    response_value: int = Field(ge=0, le=255)
+    response_ms: int = Field(gt=0)
+    malformed: list[int]
+    valid: list[int] = Field(min_length=1)
+    irq: int = Field(ge=0, le=81)
+    window_ms: int = Field(gt=0)
+    max_entries: int = Field(gt=0)
+    allowed_resets: list[Literal["system", "iwdg"]] = Field(default_factory=list)
+
+    @classmethod
+    def load(cls, path: Path) -> "Policy":
+        return cls.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+class Outcome(BaseModel):
+    status: Literal["pass", "fail", "inconclusive"]
+    evidence_ns: int | None = None
+
+
+def evaluate(trace: ObservableTrace, policy: Policy) -> dict[str, Outcome]:
+    events = trace.events
+    if any(a.time_ns > b.time_ns for a, b in zip(events, events[1:], strict=False)):
+        raise ValueError("events must be in virtual-time order")
+    steps = trace.scenario.timeline
+    if len(trace.samples) != len(steps) + 1:
+        raise ValueError("missing timeline checkpoints")
+    end = trace.samples[-1].time_ns
+    if any(e.end_time_ns > end for e in events):
+        raise ValueError("event beyond final checkpoint")
+    results = {}
+    for name, kind in [("no_fault_handler_entry", "fault"), ("no_unexpected_reset", "reset")]:
+        violation = next(
+            (
+                e
+                for e in events
+                if e.kind == kind and (kind != "reset" or e.source not in policy.allowed_resets)
+            ),
+            None,
+        )
+        results[name] = (
+            Outcome(status="fail", evidence_ns=violation.time_ns)
+            if violation
+            else Outcome(status="pass")
+        )
+
+    storm = Outcome(status="pass" if policy.irq in trace.captured_irqs else "inconclusive")
+    recent: deque[int] = deque()
+    for e in events:
+        if e.kind != "isr" or e.value != policy.irq:
+            continue
+        while recent and e.time_ns - recent[0] >= policy.window_ms * 1_000_000:
+            recent.popleft()
+        recent.append(e.time_ns)
+        if len(recent) > policy.max_entries:
+            storm = Outcome(status="fail", evidence_ns=e.time_ns)
+            break
+    results["no_isr_storm"] = storm
+
+    sends = [
+        (trace.samples[i].time_ns, s.data)
+        for i, s in enumerate(steps)
+        if isinstance(s, Uart) and s.uart == policy.uart
+    ]
+    responses = [
+        e.time_ns
+        for e in events
+        if e.kind == policy.response_kind
+        and e.source == policy.response_source
+        and e.value == policy.response_value
+    ]
+    timely = []
+    recovery = []
+    for i, (start, data) in enumerate(sends):
+        if data != policy.valid:
+            continue
+        deadline = start + policy.response_ms * 1_000_000
+        stop = sends[i + 1][0] if i + 1 < len(sends) else end + 1
+        reply = next((t for t in responses if start < t <= deadline and t < stop), None)
+        if reply is not None:
+            result = Outcome(status="pass", evidence_ns=reply)
+        elif deadline < stop and deadline <= end:
+            result = Outcome(status="fail", evidence_ns=deadline)
+        else:
+            result = Outcome(status="inconclusive")
+        timely.append(result)
+        if i and sends[i - 1][1] == policy.malformed:
+            early = next((t for t in responses if sends[i - 1][0] < t <= start), None)
+            recovery.append(result if early is None else Outcome(status="fail", evidence_ns=early))
+    for name, checks in [
+        ("must_respond_within_virtual_ms", timely),
+        ("must_recover_after_malformed_frame", recovery),
+    ]:
+        results[name] = min(
+            checks,
+            key=lambda c: ["fail", "inconclusive", "pass"].index(c.status),
+            default=Outcome(status="inconclusive"),
+        )
+    return results

@@ -76,6 +76,7 @@ class Controller:
         self._commands: list[str] = []
         self._usart2_model = usart2_model
         self._times = [0]
+        self.captured_irqs: list[int] = []
         self.events: list[Observation] = []
         self._trace_mmio = load_target_profile(profile).trace_mmio
 
@@ -165,5 +166,12 @@ class Controller:
             raise BudgetExceeded("observed instruction budget exceeded")
         if [sample.time_ns for sample in samples] != self._times:
             raise RuntimeError("missing or unexpected Renode virtual-time samples")
+        self.captured_irqs = [
+            int(irq)
+            for line in output.splitlines()
+            if line.startswith("FO_IRQS ")
+            for irq in line[8:].split(",")
+            if irq
+        ]
         self.events = parse_events(output)
         return samples

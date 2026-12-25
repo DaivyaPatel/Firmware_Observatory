@@ -9,7 +9,7 @@ class Observation(BaseModel):
     instruction_count: int | None = Field(default=None, ge=0)
     wall_clock_ms: int | None = Field(default=None, ge=0)
     time_ns: int = Field(ge=0)
-    kind: Literal["uart_tx", "gpio", "fault", "reset", "mmio_read", "mmio_write"]
+    kind: Literal["uart_tx", "gpio", "fault", "isr", "reset", "mmio_read", "mmio_write"]
     source: str
     value: int = Field(ge=0, le=0xFFFFFFFF)
     address: int | None = Field(default=None, ge=0, le=0xFFFFFFFF)
@@ -52,10 +52,15 @@ def hooks(trace_mmio: dict[str, int], *, measure_wall_clock: bool = False) -> li
             # then identify it from ICSR.VECTACTIVE at the actual handler PC.
             "from Antmicro.Renode.Peripherals.CPU import CpuAddressHook",
             "cpu=m['sysbus.cpu']; nvic=m['sysbus.nvic']; suspended=set()",
-            "on_fault=lambda n: emit('fault',faults[n],n) if n in faults else None",
+            "on_entry=lambda n: emit('fault',faults[n],n) if n in faults else "
+            "emit('isr','IRQ%d'%(n-16),n-16) if 16<=n<98 else None",
             "cb=CpuAddressHook(lambda c,a: (c.RemoveHook(a,cb),suspended.add(a),"
-            "on_fault(nvic.ReadDoubleWord(0xd04)&511)))",
-            "entries=set(m.SystemBus.ReadDoubleWord(cpu.VectorTableOffset+4*n)&~1 for n in faults)",
+            "on_entry(nvic.ReadDoubleWord(0xd04)&511)))",
+            "vectors={n:m.SystemBus.ReadDoubleWord(cpu.VectorTableOffset+4*n) "
+            "for n in list(faults)+list(range(16,98))}",
+            "valid=lambda addr: addr&1 and addr!=0xffffffff",
+            "entries=set(addr&~1 for addr in vectors.values() if valid(addr))",
+            "print('FO_IRQS '+','.join(str(n-16) for n in range(16,98) if valid(vectors[n])))",
             "[cpu.AddHook(pc,cb) for pc in entries if pc and pc!=0xfffffffe]",
             "cpu.AddHookAtInterruptBegin(lambda _: "
             "([cpu.AddHook(pc,cb) for pc in suspended],suspended.clear()))",

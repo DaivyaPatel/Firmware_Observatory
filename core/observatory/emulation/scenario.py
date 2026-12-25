@@ -129,6 +129,7 @@ class ExecutionContext(_StrictModel):
     profile_sha256: str
     cpu_mips: int
     scenario: ScenarioSpec
+    captured_irqs: list[int] = Field(default_factory=list)
     samples: list[Sample]
 
 
@@ -173,6 +174,7 @@ def run_scenario(
         profile_sha256=provenance.profile_sha256,
         cpu_mips=CPU_MIPS,
         scenario=spec,
+        captured_irqs=controller.captured_irqs,
         samples=samples,
         events=controller.events,
     )
