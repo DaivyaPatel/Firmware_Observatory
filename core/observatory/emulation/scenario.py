@@ -14,6 +14,7 @@ from observatory.emulation.controller import (
     UsartModel,
     gateway_source,
 )
+from observatory.emulation.observe import Observation
 from observatory.loader.provenance import hash_binary
 from observatory.svd.profile import load_target_profile
 
@@ -123,13 +124,14 @@ class EmulatorAssumptions(_StrictModel):
 
 
 class ExecutionLog(_StrictModel):
-    schema_version: Literal["1.1"] = "1.1"
+    schema_version: Literal["1.2"] = "1.2"
     emulator_assumptions: EmulatorAssumptions
     binary_sha256: str
     profile_sha256: str
     cpu_mips: int
     scenario: ScenarioSpec
     samples: list[Sample]
+    events: list[Observation]
 
 
 def run_scenario(
@@ -168,4 +170,5 @@ def run_scenario(
         cpu_mips=CPU_MIPS,
         scenario=spec,
         samples=samples,
+        events=controller.events,
     )

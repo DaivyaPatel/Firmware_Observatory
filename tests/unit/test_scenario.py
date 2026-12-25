@@ -50,7 +50,7 @@ def test_cli_logs_actual_samples_and_preserves_event_order(monkeypatch):
             command=command,
             exit_code=0,
             duration_s=2,
-            stdout="[INFO] host\n" + samples + "FO_DONE\n",
+            stdout="[INFO] host\n" + samples + "FO_EVENT 1000 uart_tx usart2 255\nFO_DONE\n",
         )
 
     monkeypatch.setattr(WorkerRunner, "run", run)
@@ -70,6 +70,7 @@ def test_cli_logs_actual_samples_and_preserves_event_order(monkeypatch):
         result = CliRunner().invoke(app, args)
         assert result.exit_code == 0, result.output
         log = ExecutionLog.model_validate_json(result.stdout_bytes)
+        assert [(e.time_ns, e.source, e.value) for e in log.events] == [(1000, "usart2", 255)]
         assert log.scenario == ScenarioSpec.load(EXAMPLE)
         assert log.emulator_assumptions.usart2_model == "stock"
         assert log.emulator_assumptions.source_sha256 is None

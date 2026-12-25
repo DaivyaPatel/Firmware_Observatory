@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import Literal
 
 from observatory.emulation.boot import _monitor_path, boot_script
+from observatory.emulation.observe import FLUSH, Observation, hooks, parse_events
 from observatory.svd.profile import load_target_profile
 from observatory.worker import WorkerRunner
 
@@ -75,6 +76,7 @@ class Controller:
         self._commands: list[str] = []
         self._usart2_model = usart2_model
         self._times = [0]
+        self.events: list[Observation] = []
 
     def send_bytes(self, uart: str, data: bytes) -> None:
         """Deliver one burst at the current virtual instant."""
@@ -121,12 +123,15 @@ class Controller:
 
     def run(self, renode: str = "renode", *, timeout_s: float = 60) -> list[Sample]:
         """Return actual virtual timestamps and CPU state, excluding host log noise."""
+        self.events = []
         script = "\n".join(
             [
                 self._boot,
                 f"cpu PerformanceInMips {CPU_MIPS}",
+                *hooks(),
                 _SAMPLE,
                 *self._commands,
+                FLUSH,
                 'echo "FO_DONE"',
                 "",
             ]
@@ -157,4 +162,5 @@ class Controller:
             raise BudgetExceeded("observed instruction budget exceeded")
         if [sample.time_ns for sample in samples] != self._times:
             raise RuntimeError("missing or unexpected Renode virtual-time samples")
+        self.events = parse_events(output)
         return samples
