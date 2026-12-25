@@ -77,6 +77,7 @@ class Controller:
         self._usart2_model = usart2_model
         self._times = [0]
         self.events: list[Observation] = []
+        self._trace_mmio = load_target_profile(profile).trace_mmio
 
     def send_bytes(self, uart: str, data: bytes) -> None:
         """Deliver one burst at the current virtual instant."""
@@ -128,7 +129,7 @@ class Controller:
             [
                 self._boot,
                 f"cpu PerformanceInMips {CPU_MIPS}",
-                *hooks(),
+                *hooks(self._trace_mmio),
                 _SAMPLE,
                 *self._commands,
                 FLUSH,

@@ -171,9 +171,21 @@ verify replay timing. Peripheral behavior needs separate assertions.
 Set `setup.usart2_model` to `gateway` for the STM32F407VG single-byte
 receiver with overrun handling. The default is `stock`. See the
 [peripheral checks](emulation/peripherals/README.md) for the model scope.
-Execution log schema 1.1 includes `emulator_assumptions` with receiver
+Execution log schema 1.2 includes `emulator_assumptions` with receiver
 semantics, limitations and the custom C# source digest when enabled.
 Scenario YAML remains at version 1.0.
+
+The ordered `events` array records Renode virtual nanoseconds, UART TX
+bytes, GPIO output transitions, fault entries, resets and selected MMIO
+accesses. Fault hooks use the initial vector table and active exception
+number. A single reset with a matching watchdog warning is labeled IWDG.
+Multiple resets retain the generic system label.
+
+The STM32F407VG profile maps Renode peripheral names to physical bases in
+`trace_mmio`. The default captures USART2 doubleword reads and writes
+with address, value and PC. Set `trace_mmio: {}` to disable MMIO capture.
+Regenerate artifacts after changing the profile. High-frequency polling
+can substantially increase trace size and runtime.
 
 The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
 sends command 1 with an empty payload and CRC-8. The gateway acknowledges

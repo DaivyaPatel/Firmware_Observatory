@@ -1,18 +1,29 @@
 """Renode monitor callbacks buffered until the machine pauses."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Observation(BaseModel):
     time_ns: int = Field(ge=0)
-    kind: Literal["uart_tx", "gpio", "fault", "reset"]
+    kind: Literal["uart_tx", "gpio", "fault", "reset", "mmio_read", "mmio_write"]
     source: str
-    value: int = Field(ge=0, le=255)
+    value: int = Field(ge=0, le=0xFFFFFFFF)
+    address: int | None = Field(default=None, ge=0, le=0xFFFFFFFF)
+    pc: int | None = Field(default=None, ge=0, le=0xFFFFFFFF)
+
+    @model_validator(mode="after")
+    def check_fields(self) -> Self:
+        if self.kind.startswith("mmio_"):
+            if self.address is None or self.pc is None:
+                raise ValueError("missing MMIO address or PC")
+        elif self.address is not None or self.pc is not None or self.value > 255:
+            raise ValueError("invalid non-MMIO event")
+        return self
 
 
-def hooks() -> list[str]:
+def hooks(trace_mmio: dict[str, int]) -> list[str]:
     lines = [
         "m=self.Machine; events=[]",
         "emit=lambda kind,src,val: events.append('FO_EVENT %d %s %s %d' % "
@@ -42,6 +53,19 @@ def hooks() -> list[str]:
             "m.MachineReset += lambda _: emit('reset','system',0)",
         ]
     )
+    if trace_mmio:
+        lines.extend(
+            [
+                "from System import UInt32; bus=m.SystemBus",
+                "tap=lambda op,name,base: lambda v,o: events.append("
+                "'FO_EVENT %d mmio_%s %s %d %d %s' % "
+                "(m.LocalTimeSource.ElapsedVirtualTime.Ticks,op,name,v,base+o,cpu.PC)) or v",
+            ]
+        )
+        for name, base in sorted(trace_mmio.items()):
+            lines.append(f"dev=m['sysbus.{name}']")
+            for method, op in (("AfterPeripheralRead", "read"), ("BeforePeripheralWrite", "write")):
+                lines.append(f"bus.SetHook{method}[UInt32](dev,tap('{op}','{name}',{base}),None)")
     return [f'python "{line}"' for line in lines]
 
 
@@ -52,10 +76,14 @@ def parse_events(output: str) -> list[Observation]:
     events = []
     for line in output.splitlines():
         if line.startswith("FO_EVENT "):
-            _, time, kind, source, value = line.split()
+            _, time, kind, source, value, *extra = line.split()
+            fields = {}
+            if extra:
+                address, pc = extra
+                fields = {"address": int(address), "pc": int(pc, 0)}
             events.append(
                 Observation.model_validate(
-                    dict(time_ns=time, kind=kind, source=source, value=value)
+                    dict(time_ns=time, kind=kind, source=source, value=value, **fields)
                 )
             )
     # MachineReset carries no cause. Avoid attributing ambiguous multi-reset runs.

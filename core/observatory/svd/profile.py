@@ -115,6 +115,9 @@ class TargetProfile(BaseModel):
     vector_alignment: int = Field(default=256, gt=0)
     svd_path: str = Field(min_length=1)
     renode_repl_path: str | None = None
+    trace_mmio: dict[Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$")], int] = Field(
+        default_factory=dict
+    )
     memory_regions: list[MemoryRegion] = Field(min_length=1)
 
     @field_validator("architecture")
@@ -156,6 +159,9 @@ class TargetProfile(BaseModel):
 
     @model_validator(mode="after")
     def _validate_memory_map(self) -> TargetProfile:
+        for address in self.trace_mmio.values():
+            if address % 4 or not any(r.contains(address) for r in self.regions_of_kind("mmio")):
+                raise ValueError("trace base must be word aligned and inside MMIO")
         seen_names: set[str] = set()
         for region in self.memory_regions:
             key = region.name.lower()

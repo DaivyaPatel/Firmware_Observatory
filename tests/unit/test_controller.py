@@ -12,7 +12,10 @@ def controller(monkeypatch):
         "observatory.emulation.controller.boot_script", lambda *args, **kw: "mach create"
     )
     return Controller(
-        Path("profile"), Path("image"), max_virtual_ms=2000, max_instructions=150000000
+        Path("profiles/stm32f407vg.yaml"),
+        Path("image"),
+        max_virtual_ms=2000,
+        max_instructions=150000000,
     )
 
 

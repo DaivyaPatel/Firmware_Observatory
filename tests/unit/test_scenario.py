@@ -131,3 +131,25 @@ FO_EVENT 3 reset system 0
 """
     assert [e.source for e in parse_events(lines)] == ["PD12", "HardFault", "iwdg"]
     assert parse_events(lines + "FO_EVENT 4 reset system 0")[-1].source == "system"
+
+
+def test_mmio_trace_filter_and_evidence():
+    from observatory.emulation.observe import hooks, parse_events
+    from observatory.svd.profile import TargetProfile, load_target_profile
+
+    profile = load_target_profile(Path("profiles/stm32f407vg.yaml"))
+    assert profile.trace_mmio == {"usart2": 0x40004400}
+    assert not any("SetHook" in cmd for cmd in hooks({}))
+    with pytest.raises(ValueError):
+        TargetProfile.model_validate(
+            profile.model_dump(exclude={"profile_sha256"})
+            | {"trace_mmio": {"bad;quit": 0x40004400}}
+        )
+    with pytest.raises(ValueError):
+        TargetProfile.model_validate(
+            profile.model_dump(exclude={"profile_sha256"}) | {"trace_mmio": {"usart2": 0x20000000}}
+        )
+    (event,) = parse_events("FO_EVENT 10 mmio_write usart2 4294967295 1073759240 0x800031e")
+    assert (event.value, event.address, event.pc) == (0xFFFFFFFF, 0x40004408, 0x800031E)
+    with pytest.raises(ValueError):
+        parse_events("FO_EVENT 10 mmio_read usart2 1")
