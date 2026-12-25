@@ -2,12 +2,13 @@
 
 from collections import defaultdict
 from itertools import zip_longest
+from typing import Literal
 
 from pydantic import BaseModel
 
 from observatory.emulation.invariants import InvariantReport, Policy, evaluate_pair
 from observatory.emulation.normalize import ObservableTrace, TraceEvent
-from observatory.emulation.scenario import Delay
+from observatory.emulation.scenario import Delay, Event, ScenarioSpec
 
 
 class Difference(BaseModel):
@@ -79,3 +80,42 @@ def compare(left: ObservableTrace, right: ObservableTrace, policy: Policy) -> Co
                 break
     differences.sort(key=lambda d: (d.time_ns, d.channel))
     return Comparison(invariants=report, differences=differences)
+
+
+class Stimulus(BaseModel):
+    index: int
+    time_ns: int
+    event: Event
+
+
+class DifferentialResult(Comparison):
+    schema_version: Literal["1.0"] = "1.0"
+    scenario: ScenarioSpec
+    first_divergence: Difference | None
+    preceding_stimuli: list[Stimulus]
+
+
+def differential_result(
+    left: ObservableTrace, right: ObservableTrace, policy: Policy
+) -> DifferentialResult:
+    result = compare(left, right, policy)
+    first = result.differences[0] if result.differences else None
+    stimuli: list[Stimulus] = []
+    if first is not None:
+        for i, event in enumerate(left.scenario.timeline):
+            start = left.samples[i].time_ns
+            if start > first.time_ns:
+                break
+            if isinstance(event, Delay):
+                continue
+            # At a delay boundary an event may precede the next injection.
+            if stimuli and start > stimuli[-1].time_ns and start < first.time_ns:
+                stimuli.clear()
+            stimuli.append(Stimulus(index=i, time_ns=start, event=event))
+    return DifferentialResult(
+        invariants=result.invariants,
+        differences=result.differences,
+        scenario=left.scenario,
+        first_divergence=first,
+        preceding_stimuli=stimuli,
+    )

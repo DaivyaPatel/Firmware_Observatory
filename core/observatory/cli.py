@@ -403,3 +403,32 @@ def check_invariants(policy: Path, left: Path, right: Path) -> None:
         for outcome in side.outcomes.values()
     ):
         raise typer.Exit(code=1)
+
+
+@app.command("compare-traces")
+def compare_traces(policy: Path, left: Path, right: Path, output: Path | None = None) -> None:
+    """Write a behavioral comparison of two normalized replay traces."""
+    from yaml import YAMLError
+
+    from observatory.emulation.compare import differential_result
+    from observatory.emulation.invariants import Policy
+    from observatory.emulation.normalize import ObservableTrace
+
+    destination = output or left.with_name("DifferentialResult.json")
+    try:
+        if destination.resolve() in {p.resolve() for p in (left, right, policy)}:
+            raise ValueError("output would overwrite an input")
+        result = differential_result(
+            ObservableTrace.model_validate_json(left.read_bytes()),
+            ObservableTrace.model_validate_json(right.read_bytes()),
+            Policy.load(policy),
+        )
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as folder:
+            staged = Path(folder) / "result.json"
+            staged.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+            staged.replace(destination)
+    except (OSError, ValueError, YAMLError) as exc:
+        typer.echo(f"Cannot compare traces: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"Wrote {len(result.differences)} differing channels to {destination}")

@@ -126,3 +126,36 @@ def test_channels_report_first_mismatch_and_invariant_changes():
     right.cpu_mips = 50
     with pytest.raises(ValueError, match="matching"):
         compare(left, right, POLICY)
+
+
+def test_export_first_divergence_and_retry():
+    from tempfile import TemporaryDirectory
+
+    from typer.testing import CliRunner
+
+    from observatory.cli import app
+    from observatory.emulation.compare import DifferentialResult, differential_result
+
+    left = trace(event("gpio", 4000000))
+    right = trace()
+    assert differential_result(left, left, POLICY).first_divergence is None
+    before = differential_result(trace(event("fault", 10, 3, "HardFault")), right, POLICY)
+    assert not before.preceding_stimuli
+    with TemporaryDirectory(dir=Path.cwd()) as directory:
+        a, b = Path(directory) / "a.json", Path(directory) / "b.json"
+        a.write_text(left.model_dump_json(), encoding="utf-8")
+        b.write_text(right.model_dump_json(), encoding="utf-8")
+        args = ["compare-traces", "emulation/invariants/oversized_length.yaml", str(a), str(b)]
+        runner = CliRunner()
+        result = runner.invoke(app, args)
+        assert result.exit_code == 0, result.output
+        report = DifferentialResult.model_validate_json(
+            (a.parent / "DifferentialResult.json").read_bytes()
+        )
+        assert report.first_divergence.channel == "gpio:PD12"
+        assert report.first_divergence.time_ns == 4000000
+        (stimulus,) = report.preceding_stimuli
+        assert stimulus.index == 3 and stimulus.time_ns == 3000000
+        assert stimulus.event.data == POLICY.valid
+        assert runner.invoke(app, args + ["--output", str(a)]).exit_code == 2
+        assert a.read_text() == left.model_dump_json()

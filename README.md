@@ -214,6 +214,22 @@ policy. Missing IRQ coverage or insufficient response time can produce
 an inconclusive result. Exit codes are 0 for all passes, 1 for failed or
 inconclusive checks and 2 for invalid input.
 
+### Differential replay
+
+```bash
+observatory compare-traces emulation/invariants/oversized_length.yaml a.trace.json b.trace.json
+```
+
+Use matching scenarios, profiles, CPU rates and emulator assumptions.
+`DifferentialResult.json` is written beside the left trace unless `--output`
+is supplied. It records the first mismatch per channel, the earliest
+divergence and nearby stimulus steps with zero-based indices. Timing
+establishes order only. Simultaneous inputs can have multiple candidates.
+The comparison uses invariant statuses, per-UART bytes, per-pin transitions,
+faults, resets and compressed MMIO operations. PC, poll counts and timing
+differences alone do not trigger a mismatch. Inspect both sets of checks
+even when traces agree, since both builds can fail the same rule.
+
 The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
 sends command 1 with an empty payload and CRC-8. The gateway acknowledges
 acceptance by toggling PD12. It does not echo bytes over UART.
