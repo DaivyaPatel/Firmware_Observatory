@@ -91,3 +91,38 @@ def test_pair_reports_independent_failures_in_either_order():
         assert all(r.status == "pass" for r in forward.left.outcomes.values())
         assert forward.right.outcomes["no_isr_storm"].status == "fail"
         assert forward.right.outcomes["must_recover_after_malformed_frame"].status == "fail"
+
+
+def test_comparison_ignores_layout_and_poll_count_but_preserves_writes():
+    from observatory.emulation.compare import compare
+
+    read = Observation(
+        kind="mmio_read", time_ns=10, source="usart2", address=0x40004400, pc=100, value=0
+    )
+    other = read.model_copy(update={"pc": 200, "time_ns": 12})
+    left = trace(read, read, event("gpio", 4000000))
+    right = trace(other, event("gpio", 4000500))
+    assert not compare(left, right, POLICY).differences
+    write = other.model_copy(update={"kind": "mmio_write"})
+    result = compare(left, trace(other, write, event("gpio", 4000500)), POLICY)
+    (diff,) = result.differences
+    assert diff.channel == "mmio" and diff.left is None and diff.index == 1
+
+
+def test_channels_report_first_mismatch_and_invariant_changes():
+    import pytest
+
+    from observatory.emulation.compare import compare
+
+    left = trace(event("uart_tx", 3100000, 65, "usart2"), event("gpio", 4000000))
+    right = trace(event("uart_tx", 3100000, 66, "usart2"))
+    result = compare(left, right, POLICY)
+    assert [d.channel for d in result.differences] == [
+        "uart_tx:usart2",
+        "gpio:PD12",
+        "invariant:must_recover_after_malformed_frame",
+        "invariant:must_respond_within_virtual_ms",
+    ]
+    right.cpu_mips = 50
+    with pytest.raises(ValueError, match="matching"):
+        compare(left, right, POLICY)
