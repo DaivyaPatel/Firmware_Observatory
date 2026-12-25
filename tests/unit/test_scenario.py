@@ -119,3 +119,15 @@ def test_overrun_requires_gateway_and_restores_irq(monkeypatch):
         "sysbus WriteDoubleWord 0xE000E184 0x40",
         "sysbus WriteDoubleWord 0xE000E104 0x40",
     ]
+
+
+def test_observation_order_and_reset_attribution():
+    from observatory.emulation.observe import parse_events
+
+    lines = """[WARNING] iwdg: Watchdog reset triggered!
+FO_EVENT 1 gpio PD12 1
+FO_EVENT 2 fault HardFault 3
+FO_EVENT 3 reset system 0
+"""
+    assert [e.source for e in parse_events(lines)] == ["PD12", "HardFault", "iwdg"]
+    assert parse_events(lines + "FO_EVENT 4 reset system 0")[-1].source == "system"
