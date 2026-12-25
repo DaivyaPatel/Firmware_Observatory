@@ -353,3 +353,17 @@ def scenario_command(
         typer.echo(f"Scenario failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(result.model_dump_json(indent=2))
+
+
+@app.command("normalize-trace")
+def normalize_trace(log: Path) -> None:
+    """Compress adjacent identical reads from a run-scenario JSON log."""
+    from observatory.emulation.normalize import TraceNormalizer
+    from observatory.emulation.scenario import ExecutionLog
+
+    try:
+        result = TraceNormalizer().normalize(ExecutionLog.model_validate_json(log.read_bytes()))
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Cannot normalize trace: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(result.model_dump_json(indent=2))

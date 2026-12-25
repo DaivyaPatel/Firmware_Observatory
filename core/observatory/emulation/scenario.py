@@ -123,14 +123,17 @@ class EmulatorAssumptions(_StrictModel):
         )
 
 
-class ExecutionLog(_StrictModel):
-    schema_version: Literal["1.2"] = "1.2"
+class ExecutionContext(_StrictModel):
     emulator_assumptions: EmulatorAssumptions
     binary_sha256: str
     profile_sha256: str
     cpu_mips: int
     scenario: ScenarioSpec
     samples: list[Sample]
+
+
+class ExecutionLog(ExecutionContext):
+    schema_version: Literal["1.2"] = "1.2"
     events: list[Observation]
 
 
