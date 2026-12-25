@@ -122,14 +122,16 @@ class Controller:
         self._commands.append(f'emulation RunFor "{seconds}.{ms:03d}"')
         self._checkpoint(duration)
 
-    def run(self, renode: str = "renode", *, timeout_s: float = 60) -> list[Sample]:
+    def run(
+        self, renode: str = "renode", *, timeout_s: float = 60, measure_wall_clock: bool = False
+    ) -> list[Sample]:
         """Return actual virtual timestamps and CPU state, excluding host log noise."""
         self.events = []
         script = "\n".join(
             [
                 self._boot,
                 f"cpu PerformanceInMips {CPU_MIPS}",
-                *hooks(self._trace_mmio),
+                *hooks(self._trace_mmio, measure_wall_clock=measure_wall_clock),
                 _SAMPLE,
                 *self._commands,
                 FLUSH,

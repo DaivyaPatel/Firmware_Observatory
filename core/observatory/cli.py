@@ -338,7 +338,12 @@ def renode_boot(
 
 @app.command("run-scenario")
 def scenario_command(
-    scenario: Path, profile: Path, firmware: Path, renode: str = "renode", timeout_s: float = 60
+    scenario: Path,
+    profile: Path,
+    firmware: Path,
+    renode: str = "renode",
+    timeout_s: float = 60,
+    measure_wall_clock: bool = False,
 ) -> None:
     """Run a YAML timeline and print a deterministic JSON execution log."""
     from yaml import YAMLError
@@ -347,7 +352,12 @@ def scenario_command(
 
     try:
         result = run_scenario(
-            ScenarioSpec.load(scenario), profile, firmware, renode=renode, timeout_s=timeout_s
+            ScenarioSpec.load(scenario),
+            profile,
+            firmware,
+            renode=renode,
+            timeout_s=timeout_s,
+            measure_wall_clock=measure_wall_clock,
         )
     except (ValueError, OSError, RuntimeError, YAMLError) as exc:
         typer.echo(f"Scenario failed: {exc}", err=True)

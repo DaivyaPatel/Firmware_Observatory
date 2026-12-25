@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, computed_field
 
 from observatory.emulation.observe import Observation
 from observatory.emulation.scenario import ExecutionContext, ExecutionLog
@@ -12,6 +12,18 @@ from observatory.emulation.scenario import ExecutionContext, ExecutionLog
 class TraceEvent(Observation):
     count: int = Field(default=1, ge=1)
     end_time_ns: int = Field(ge=0)
+    end_instruction_count: int | None
+    end_wall_clock_ms: int | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def virtual_time_us(self) -> float:
+        return self.time_ns / 1000
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def end_virtual_time_us(self) -> float:
+        return self.end_time_ns / 1000
 
 
 class ObservableTrace(ExecutionContext):
@@ -33,8 +45,17 @@ class TraceNormalizer:
             ):
                 result[-1].count += 1
                 result[-1].end_time_ns = event.time_ns
+                result[-1].end_instruction_count = event.instruction_count
+                result[-1].end_wall_clock_ms = event.wall_clock_ms
                 continue
-            result.append(TraceEvent(**event.model_dump(), end_time_ns=event.time_ns))
+            result.append(
+                TraceEvent(
+                    **event.model_dump(),
+                    end_time_ns=event.time_ns,
+                    end_instruction_count=event.instruction_count,
+                    end_wall_clock_ms=event.wall_clock_ms,
+                )
+            )
             last_read = key if event.kind == "mmio_read" else None
         return result
 

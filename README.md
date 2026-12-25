@@ -187,6 +187,19 @@ with address, value and PC. Set `trace_mmio: {}` to disable MMIO capture.
 Regenerate artifacts after changing the profile. High-frequency polling
 can substantially increase trace size and runtime.
 
+### Normalized traces
+
+Save the JSON from `run-scenario` to `run.json`, then run
+`observatory normalize-trace run.json` to print an `ObservableTrace`.
+Adjacent reads with identical peripheral, address, PC and value share a
+single event with a `count` and first and last measurements. Writes and
+other events always break a run.
+
+`virtual_time_us` comes from Renode virtual nanoseconds. `instruction_count`
+comes from the CPU counter. Pass `--measure-wall-clock` to `run-scenario`
+to include elapsed host milliseconds since hook setup in `wall_clock_ms`.
+Host timing varies across replays. Unavailable measurements are null.
+
 The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
 sends command 1 with an empty payload and CRC-8. The gateway acknowledges
 acceptance by toggling PD12. It does not echo bytes over UART.

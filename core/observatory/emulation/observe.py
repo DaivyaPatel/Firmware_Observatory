@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class Observation(BaseModel):
+    instruction_count: int | None = Field(default=None, ge=0)
+    wall_clock_ms: int | None = Field(default=None, ge=0)
     time_ns: int = Field(ge=0)
     kind: Literal["uart_tx", "gpio", "fault", "reset", "mmio_read", "mmio_write"]
     source: str
@@ -23,11 +25,18 @@ class Observation(BaseModel):
         return self
 
 
-def hooks(trace_mmio: dict[str, int]) -> list[str]:
+def hooks(trace_mmio: dict[str, int], *, measure_wall_clock: bool = False) -> list[str]:
     lines = [
-        "m=self.Machine; events=[]",
-        "emit=lambda kind,src,val: events.append('FO_EVENT %d %s %s %d' % "
-        "(m.LocalTimeSource.ElapsedVirtualTime.Ticks,kind,src,val))",
+        "m=self.Machine; events=[]; cpu=m['sysbus.cpu']",
+        (
+            "from System.Diagnostics import Stopwatch; clock=Stopwatch.StartNew(); "
+            "wall=lambda: clock.ElapsedMilliseconds"
+            if measure_wall_clock
+            else "wall=lambda: '-'"
+        ),
+        "stamp=lambda: 'FO_TIMED %d %d %s ' % (m.LocalTimeSource.ElapsedVirtualTime.Ticks,"
+        "cpu.ExecutedInstructions,wall())",
+        "emit=lambda kind,src,val: events.append(stamp()+'%s %s %d' % (kind,src,val))",
     ]
     for uart in ("usart1", "usart2", "usart3", "uart4", "uart5"):
         lines.append(
@@ -58,8 +67,8 @@ def hooks(trace_mmio: dict[str, int]) -> list[str]:
             [
                 "from System import UInt32; bus=m.SystemBus",
                 "tap=lambda op,name,base: lambda v,o: events.append("
-                "'FO_EVENT %d mmio_%s %s %d %d %s' % "
-                "(m.LocalTimeSource.ElapsedVirtualTime.Ticks,op,name,v,base+o,cpu.PC)) or v",
+                "stamp()+'mmio_%s %s %d %d %s' % "
+                "(op,name,v,base+o,cpu.PC)) or v",
             ]
         )
         for name, base in sorted(trace_mmio.items()):
@@ -75,6 +84,13 @@ FLUSH = """python "print(chr(10).join(events))" """
 def parse_events(output: str) -> list[Observation]:
     events = []
     for line in output.splitlines():
+        timing: dict[str, int] = {}
+        if line.startswith("FO_TIMED "):
+            _, ns, count, wall, rest = line.split(maxsplit=4)
+            timing["instruction_count"] = int(count)
+            if wall != "-":
+                timing["wall_clock_ms"] = int(wall)
+            line = f"FO_EVENT {ns} {rest}"
         if line.startswith("FO_EVENT "):
             _, time, kind, source, value, *extra = line.split()
             fields = {}
@@ -83,7 +99,7 @@ def parse_events(output: str) -> list[Observation]:
                 fields = {"address": int(address), "pc": int(pc, 0)}
             events.append(
                 Observation.model_validate(
-                    dict(time_ns=time, kind=kind, source=source, value=value, **fields)
+                    dict(time_ns=time, kind=kind, source=source, value=value, **fields, **timing)
                 )
             )
     # MachineReset carries no cause. Avoid attributing ambiguous multi-reset runs.

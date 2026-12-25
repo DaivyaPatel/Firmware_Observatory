@@ -144,6 +144,7 @@ def run_scenario(
     *,
     renode: str = "renode",
     timeout_s: float = 60,
+    measure_wall_clock: bool = False,
 ) -> ExecutionLog:
     provenance = hash_binary(firmware, load_target_profile(profile))
     controller = Controller(
@@ -165,7 +166,7 @@ def run_scenario(
         else:
             controller.set_gpio(event.port, event.pin, event.high)
     assumptions = EmulatorAssumptions.for_model(spec.setup.usart2_model, profile)
-    samples = controller.run(renode, timeout_s=timeout_s)
+    samples = controller.run(renode, timeout_s=timeout_s, measure_wall_clock=measure_wall_clock)
     return ExecutionLog(
         emulator_assumptions=assumptions,
         binary_sha256=provenance.binary_sha256,
