@@ -56,3 +56,35 @@ def test_mismatch_leaves_no_partial_output(inputs):
     with pytest.raises(ValueError, match="digest mismatch"):
         package(*inputs)
     assert not inputs[0].exists()
+
+
+def test_replay_rejects_modified_assets_even_with_updated_manifest(inputs):
+    from observatory.emulation.bundle import PLATFORM, verify
+
+    bundle = package(*inputs)
+    root = inputs[0]
+    (root / PLATFORM).write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="integrity"):
+        verify(root)
+    bundle.files[PLATFORM] = digest(root / PLATFORM)
+    (root / MANIFEST).write_text(bundle.model_dump_json(), encoding="utf-8")
+    with pytest.raises(ValueError, match="unsupported Renode model"):
+        verify(root)
+
+
+def test_replay_detects_changed_checkpoints(inputs, monkeypatch):
+    from observatory.emulation.bundle import replay
+    from observatory.emulation.scenario import ExecutionLog
+
+    package(*inputs)
+
+    def run(spec, profile, image, **kwargs):
+        expected = ObservableTrace.model_validate_json(inputs[4].read_bytes())
+        if image.name == "right.bin":
+            expected.samples[0] = Sample(0, 0, 1)
+        return ExecutionLog.model_validate_json(
+            expected.model_dump_json(exclude={"schema_version"})
+        )
+
+    monkeypatch.setattr("observatory.emulation.scenario.run_scenario", run)
+    assert replay(inputs[0]) == {"left": True, "right": False}

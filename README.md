@@ -243,6 +243,25 @@ are grouped separately. The first channel indicates ordering only.
 Current Renode logs leave the fault PC null. Reports with the same rule
 and channel can therefore share a group even if the underlying causes differ.
 
+### Replay a recorded regression
+
+```bash
+observatory bundle-failure artifacts/case profiles/stm32f407vg.yaml emulation/invariants/oversized_length.yaml a.bin b.bin a.trace.json b.trace.json
+observatory replay artifacts/case
+```
+
+Use a new destination and completed normalized traces with a failed rule
+or divergence. The directory contains both images, full traces, profile,
+platform dependencies, policy, scenario, model assumptions and a hashed
+file inventory. Treat bundles as sensitive firmware artifacts.
+
+Replay trusted local bundles with Renode 1.17.1 (use `--renode PATH` if
+needed). Replay checks file hashes and pinned platform code before running
+each image. It compares the full normalized traces including virtual time
+and CPU checkpoints, excluding host timing. Exit codes are 0 for reproduction,
+1 for a mismatch and 2 for invalid inputs or execution errors. File hashes
+do not authenticate a bundle's origin.
+
 The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
 sends command 1 with an empty payload and CRC-8. The gateway acknowledges
 acceptance by toggling PD12. It does not echo bytes over UART.

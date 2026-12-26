@@ -469,3 +469,20 @@ def bundle_failure(
         typer.echo(f"Cannot package failure: {exc}", err=True)
         raise typer.Exit(code=2) from exc
     typer.echo(f"Wrote {destination}")
+
+
+@app.command("replay")
+def replay_bundle(bundle_path: Path, renode: str = "renode", timeout_s: float = 60) -> None:
+    """Verify a local regression bundle and replay each recorded image."""
+    from yaml import YAMLError
+
+    from observatory.emulation.bundle import replay
+
+    try:
+        results = replay(bundle_path, renode, timeout_s)
+    except (ValueError, OSError, RuntimeError, YAMLError) as exc:
+        typer.echo(f"Cannot replay bundle: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(json.dumps({"reproduced": all(results.values()), "trace_matches": results}))
+    if not all(results.values()):
+        raise typer.Exit(code=1)
