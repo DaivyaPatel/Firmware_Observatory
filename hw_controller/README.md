@@ -108,3 +108,23 @@ The controller accepts USART2 bursts and delays. It rejects unsupported
 steps and schedules that cannot fit on a 115200 baud 8N1 link. Byte
 offsets are relative to the start of playback. The bundle must be
 present on the Pi. No network listener is needed.
+
+For physical playback use a Pi environment with the project, pyserial and
+libgpiod Python bindings v2. Check the installed bindings because older
+distribution packages can provide v1. Confirm BCM27 on gpiochip0 and the
+wiring above. The target must already be flashed and running. This command
+does not verify the identity of the installed firmware or reset the board.
+
+```sh
+ssh pi-bench 'cd Firmware_Observatory && python3 -m hw_controller.rpi_agent.controller artifacts/case --run'
+```
+
+Replace the SSH alias and paths for the bench. The JSON result records
+GPIO27's initial level, edges, RX chunks, requested TX bursts and actual
+host write times. Monotonic offsets are anchored to a Unix timestamp in
+nanoseconds. GPIO edges use kernel timestamps. RX timestamps mark reads,
+not individual byte arrivals. Linux scheduling and UART buffering limit
+precision. Inspect TX lateness and verify wire timing with a logic analyzer.
+The controller rejects missed transmission windows, partial writes and
+detected GPIO sequence gaps. Keep Pi RX at a defined idle level if target
+TX is disconnected.

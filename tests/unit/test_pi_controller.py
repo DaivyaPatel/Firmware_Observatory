@@ -29,3 +29,56 @@ def test_adjacent_writes_are_combined_without_changing_spec():
     spec.timeline[1].data = [0] * 100
     with pytest.raises(ValueError, match="window"):
         schedule(spec, "a" * 64)
+
+
+def test_capture_uses_absolute_deadlines_and_kernel_edge_times(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock, call
+
+    from hw_controller.rpi_agent import controller
+
+    plan = schedule(ScenarioSpec.load(ROOT / "oversized_length_frame.yaml"), "a" * 64)
+    uart, lines, poller = Mock(), Mock(), Mock()
+    uart.out_waiting = 0
+    uart.write.side_effect = len
+    uart.read.return_value = b"OK"
+    lines.get_value.return_value.value = 0
+    lines.read_edge_events.return_value = [
+        SimpleNamespace(
+            timestamp_ns=1500000, global_seqno=1, event_type=SimpleNamespace(name="RISING_EDGE")
+        )
+    ]
+    now = 0
+
+    def wait(timeout):
+        nonlocal now
+        if now == 1000000:
+            now += 600000
+            return [(SimpleNamespace(data="rx"), 1), (SimpleNamespace(data="gpio"), 1)]
+        now += round(timeout * 1e9)
+        return []
+
+    poller.select.side_effect = wait
+    monkeypatch.setattr(
+        controller, "time", SimpleNamespace(monotonic_ns=lambda: now, time_ns=lambda: 9000000000)
+    )
+    result = controller.play(plan, uart, lines, poller)
+    assert uart.write.call_args_list == [call(bytes(b.data)) for b in plan.bursts]
+    assert [(e["kind"], e["offset_ns"]) for e in result.events] == [
+        ("tx", 1000000),
+        ("gpio", 1500000),
+        ("rx", 1600000),
+        ("tx", 3000000),
+    ]
+    assert result.events[1]["unix_ns"] == 9001500000
+    assert result.events[2]["data"] == [79, 75]
+    assert result.elapsed_ns == 5000000
+    now = 0
+    uart.write.side_effect = lambda data: 0
+    with pytest.raises(OSError, match="incomplete"):
+        controller.play(plan, uart, lines, poller)
+    now = 0
+    uart.write.side_effect = len
+    lines.read_edge_events.return_value[0].global_seqno = 3
+    with pytest.raises(OSError, match="overflow"):
+        controller.play(plan, uart, lines, poller)
