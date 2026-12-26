@@ -79,3 +79,18 @@ probe.hard_reset()
 Programming validates the raw image size and initial vectors, stages a
 private copy and requests readback verification. Reset is a separate
 operation. If OpenOCD times out, check the board state before retrying.
+
+### Halted snapshots
+
+Call `state = probe.read_cortex_m_state()` before resetting a stalled target.
+The probe requests a halt and leaves the CPU halted. The returned object
+contains `pc`, `lr`, `xpsr`, `cfsr`, `hfsr`, `mmfar`, `bfar` and `usart_sr`
+as unsigned 32-bit values. PC is the current halt location and may be
+inside a handler. Interpret fault addresses only when their corresponding
+valid bits are set. The final read samples USART2 SR without reading DR.
+Reading SR can affect a later flag-clearing sequence. Peripheral reads
+are sequential and peripherals can keep running while the CPU is halted.
+
+The adapter uses [OpenOCD register and memory commands](https://openocd.org/doc/html/General-Commands.html).
+Bench verification still requires a connected target and independent
+comparison of the reported registers with debugger readings.

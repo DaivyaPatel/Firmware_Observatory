@@ -1,6 +1,7 @@
 """One-shot OpenOCD sessions for the STM32F407VG Discovery bench."""
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -8,6 +9,26 @@ from observatory.worker import WorkerRunner
 
 FLASH_BASE = 0x08000000
 FLASH_SIZE = 1024 * 1024
+CORE = ("pc", "lr", "xpsr")
+STATUS = {
+    "cfsr": 0xE000ED28,
+    "hfsr": 0xE000ED2C,
+    "mmfar": 0xE000ED34,
+    "bfar": 0xE000ED38,
+    "usart_sr": 0x40004400,
+}
+
+
+@dataclass(frozen=True)
+class CortexMState:
+    pc: int
+    lr: int
+    xpsr: int
+    cfsr: int
+    hfsr: int
+    mmfar: int
+    bfar: int
+    usart_sr: int
 
 
 class ProbeError(RuntimeError):
@@ -79,3 +100,29 @@ class OpenOcdProbe:
     def hard_reset(self) -> None:
         """Request a reset through the connected NRST line and run."""
         self._run("reset run")
+
+    def read_cortex_m_state(self) -> CortexMState:
+        """Halt without resetting. Capture live registers and leave the core halted."""
+        commands = ["halt 5000", "set core [get_reg -force {pc lr xpsr}]"]
+        commands.extend(f'echo "FO_REG {name} [dict get $core {name}]"' for name in CORE)
+        commands.extend(
+            f'echo "FO_REG {name} [lindex [read_memory 0x{addr:08x} 32 1] 0]"'
+            for name, addr in STATUS.items()
+        )
+        output = self._run(*commands)
+        expected = set(CORE) | set(STATUS)
+        values: dict[str, int] = {}
+        for line in output.splitlines():
+            if not line.startswith("FO_REG"):
+                continue
+            match = re.fullmatch(r"FO_REG (\w+) (0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})", line)
+            if not match:
+                raise ProbeError("invalid register response")
+            name, raw = match.groups()
+            value = int(raw, 16 if raw.lower().startswith("0x") else 10)
+            if name not in expected or name in values or value > 0xFFFFFFFF:
+                raise ProbeError(f"unexpected register response for {name}")
+            values[name] = value
+        if values.keys() != expected:
+            raise ProbeError(f"missing registers: {sorted(expected - values.keys())}")
+        return CortexMState(**values)
