@@ -124,6 +124,10 @@ def response_outcomes(
             result = Outcome(status="inconclusive")
         timely.append(result)
         if i and sends[i - 1][1] == policy.malformed:
+            # A shared timestamp cannot separate the two response windows.
+            if sends[i - 1][0] == start:
+                recovery.append(Outcome(status="inconclusive"))
+                continue
             early = next((t for t in responses if sends[i - 1][0] < t <= start), None)
             recovery.append(result if early is None else Outcome(status="fail", evidence_ns=early))
     for name, checks in [

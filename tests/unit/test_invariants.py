@@ -283,3 +283,12 @@ def test_policy_requires_nonempty_byte_frames(field, frame):
 def test_policy_requires_distinct_frames():
     with pytest.raises(ValueError, match="must differ"):
         Policy.model_validate({**POLICY.model_dump(), "valid": POLICY.malformed})
+
+
+def test_simultaneous_retry_cannot_prove_recovery():
+    from observatory.emulation.invariants import response_outcomes
+
+    sends = [(100, POLICY.malformed), (100, POLICY.valid)]
+    checks = response_outcomes(POLICY, sends, [200], 300)
+    assert checks["must_recover_after_malformed_frame"].status == "inconclusive"
+    assert checks["must_respond_within_virtual_ms"].status == "pass"
