@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from observatory.emulation.controller import Sample
 from observatory.emulation.invariants import Policy, evaluate
 from observatory.emulation.normalize import ObservableTrace, TraceNormalizer
@@ -246,3 +248,26 @@ def test_group_keeps_payload_only_differences_and_distinct_failed_rules():
     assert {
         key.invariant_violated for key in signatures(differential_result(good, trace(), POLICY))
     } == {"must_respond_within_virtual_ms", "must_recover_after_malformed_frame"}
+
+
+@pytest.mark.parametrize(
+    "policy", [POLICY, Policy.load(Path("emulation/invariants/truncated_frame_timeout.yaml"))]
+)
+def test_recovery_requires_coverage_for_every_recorded_case(policy):
+    from observatory.emulation.invariants import response_outcomes
+
+    sends = [(0, policy.malformed), (106_000_000, policy.valid)]
+    replies = [107_000_000]
+    name = "must_recover_after_malformed_frame"
+
+    def status(end):
+        return response_outcomes(policy, sends, replies, end)[name].status
+
+    assert status(108_000_000) == "pass"
+    sends.append((110_000_000, policy.malformed))
+    assert status(220_000_000) == "inconclusive"
+    sends.append((216_000_000, policy.valid))
+    assert status(217_999_999) == "inconclusive"
+    assert status(218_000_000) == "fail"
+    sends.append((219_000_000, policy.malformed))
+    assert status(220_000_000) == "fail"

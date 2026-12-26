@@ -100,6 +100,9 @@ def response_outcomes(
     timely = []
     recovery = []
     for i, (start, data) in enumerate(sends):
+        # A previous successful retry cannot establish recovery for a later gap.
+        if data == policy.malformed and (i + 1 == len(sends) or sends[i + 1][1] != policy.valid):
+            recovery.append(Outcome(status="inconclusive"))
         if data != policy.valid:
             continue
         deadline = start + policy.response_ms * 1_000_000
