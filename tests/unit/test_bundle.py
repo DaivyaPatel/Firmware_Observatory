@@ -106,3 +106,38 @@ def test_serial_eligibility_depends_on_stimulus(inputs):
     bundle.result.scenario = ScenarioSpec.load(Path("emulation/scenarios/gateway_smoke.yaml"))
     with pytest.raises(ValueError, match="not supported"):
         classify(bundle)
+
+
+def test_pair_preflights_both_images_and_stops_after_failure(inputs, monkeypatch):
+    from unittest.mock import Mock
+
+    from hw_controller.rpi_agent import validation
+
+    root = inputs[0]
+    bundle = package(*inputs)
+    calls = []
+    probe = Mock()
+    probe.flash_firmware.side_effect = lambda p: calls.append(p.name)
+    probe.hard_reset.side_effect = lambda: calls.append("reset")
+
+    def capture(plan, *, before_play):
+        before_play()
+        calls.append("capture")
+        return validation.Capture(
+            plan=plan, start_unix_ns=1, initial_gpio=0, events=[], elapsed_ns=plan.duration_ns
+        )
+
+    monkeypatch.setattr(validation, "run_hardware", capture)
+    pair = validation.run_pair(root, bundle, probe)
+    assert pair.left.plan == pair.right.plan
+    assert calls == ["left.bin", "reset", "capture", "right.bin", "reset", "capture"]
+    calls.clear()
+    probe.hard_reset.side_effect = RuntimeError("reset failed")
+    with pytest.raises(RuntimeError, match="reset failed"):
+        validation.run_pair(root, bundle, probe)
+    assert calls == ["left.bin"]
+    calls.clear()
+    (root / "right.bin").write_bytes(inputs[2].read_bytes() + b"extra")
+    with pytest.raises(ValueError, match="binary changed"):
+        validation.run_pair(root, bundle, probe)
+    assert not calls

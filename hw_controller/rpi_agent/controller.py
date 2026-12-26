@@ -4,6 +4,7 @@ import argparse
 import selectors
 import sys
 import time
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
@@ -122,7 +123,7 @@ def play(plan: Plan, uart: Any, lines: Any, poller: Any) -> Capture:
     )
 
 
-def run_hardware(plan: Plan) -> Capture:
+def run_hardware(plan: Plan, *, before_play: Callable[[], None] | None = None) -> Capture:
     serial = import_module("serial")
     gpio = import_module("gpiod")
     if not hasattr(gpio, "request_lines"):
@@ -141,6 +142,8 @@ def run_hardware(plan: Plan) -> Capture:
         ) as lines,
         selectors.SelectSelector() as poller,
     ):
+        if before_play is not None:
+            before_play()
         return play(plan, uart, lines, poller)
 
 

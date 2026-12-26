@@ -73,6 +73,19 @@ class OpenOcdProbe:
 
     def flash_firmware(self, bin_path: Path, base_addr: int = FLASH_BASE) -> None:
         """Erase affected sectors, program and verify a main-flash binary. Leave halted."""
+        image = self.validate_image(bin_path, base_addr)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "image.bin").write_bytes(image)
+            self._session(
+                root,
+                "reset halt",
+                f"flash write_image erase image.bin 0x{base_addr:08x} bin",
+                f"verify_image image.bin 0x{base_addr:08x} bin",
+            )
+
+    @staticmethod
+    def validate_image(bin_path: Path, base_addr: int = FLASH_BASE) -> bytes:
         if type(base_addr) is not int or base_addr != FLASH_BASE:
             raise ValueError("expected STM32F407 main flash base")
         if bin_path.suffix.lower() != ".bin":
@@ -87,15 +100,7 @@ class OpenOcdProbe:
             raise ValueError("invalid initial stack pointer")
         if not reset & 1 or not base_addr + 8 <= reset - 1 <= base_addr + len(image) - 2:
             raise ValueError("invalid Thumb reset vector")
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            (root / "image.bin").write_bytes(image)
-            self._session(
-                root,
-                "reset halt",
-                f"flash write_image erase image.bin 0x{base_addr:08x} bin",
-                f"verify_image image.bin 0x{base_addr:08x} bin",
-            )
+        return image
 
     def hard_reset(self) -> None:
         """Request a reset through the connected NRST line and run."""
