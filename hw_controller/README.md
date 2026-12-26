@@ -1,0 +1,46 @@
+# Raspberry Pi 4B and STM32F407 Discovery bench
+
+This is a proposed bench layout. Record measurements on the actual hardware
+before marking it verified. Match the board revision and header labels against
+[ST UM1472](https://www.st.com/content/ccc/resource/technical/document/user_manual/70/fe/4a/3f/e7/e1/4f/7d/DM00039084.pdf/files/DM00039084.pdf/jcr%3Acontent/translations/en.DM00039084.pdf)
+and check the [Pi UART configuration](https://www.raspberrypi.com/documentation/computers/configuration.html#configure-uarts).
+
+## Connections
+
+Use BCM numbers for software. The physical column refers to the Pi 40-pin header.
+
+| Pi function | Physical | Discovery endpoint | Direction |
+| --- | --- | --- | --- |
+| GND | 6 | GND | Common reference |
+| GPIO14 TX | 8 | PA3 USART2 RX | Pi to target |
+| GPIO15 RX | 10 | PA2 USART2 TX | Leave disconnected for this receive-only firmware |
+| GPIO27 input | 13 | PD12 green LD4 | Target to Pi |
+| GPIO17 | 11 | Optional open-drain buffer to NRST | Prefer ST-LINK reset |
+
+1. Disconnect power before wiring. Check orientation, ground continuity and
+   absence of shorts. Leave Pi and target power rails separate. Never connect
+   5 V or RS-232 signaling to Pi GPIO. Avoid driving an unpowered device.
+2. Power the Pi normally. Use the Discovery ST-LINK USB connector CN1 with
+   a data cable to the Pi. Fit both CN3 jumpers for onboard SWD. Leave CN2
+   unused. Do not attach a second SWD driver. For an external probe, consult
+   the exact board schematic for isolation, voltage reference and reset routing.
+3. Before connecting signal wires, verify logic levels against common ground
+   with a meter or scope. Confirm Pi TX idles high near 3.3 V and target output
+   levels are compatible with Pi 3.3 V inputs. Stop on unexpected voltages.
+   Check PA3 has no other active driver, including a virtual COM bridge.
+4. Power down and connect the verified signals. GPIO27 must remain an input.
+   Do not wire a push-pull GPIO directly to NRST. For optional GPIO reset use
+   a rated open-drain stage that defaults to released at power-up. Verify
+   NRST returns high when released before using it with the debugger.
+
+## Bench acceptance
+
+Disable the Pi serial login console and enable the UART using raspi-config.
+Reboot after changes. Check /dev/serial0 and confirm no console owns it.
+Use 115200 baud, 8N1, no flow control. Record board revision, Pi OS version,
+probe ID, voltage readings and firmware hash. On an authorized test board
+with a backed-up image, verify the flash contents with the probe, reset,
+and confirm LD4 starts low. Send the baseline bytes AA 00 01 07 in hex.
+Expect one PD12 transition per valid frame. Repeat across resets and record
+each result. This checks reception only. A separate TX-enabled test image
+and a verified PA2 connection are needed to confirm the return path.
