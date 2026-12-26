@@ -44,3 +44,18 @@ and confirm LD4 starts low. Send the baseline bytes AA 00 01 07 in hex.
 Expect one PD12 transition per valid frame. Repeat across resets and record
 each result. This checks reception only. A separate TX-enabled test image
 and a verified PA2 connection are needed to confirm the return path.
+
+## Pi software
+
+Use Raspberry Pi OS with system Python 3.11 or newer. From the project
+root on the Pi, run the read-only check first.
+
+```sh
+/usr/bin/python3 hw_controller/rpi_agent/setup_pi.py
+/usr/bin/python3 hw_controller/rpi_agent/setup_pi.py --install
+```
+
+The second command uses sudo and apt to install pyserial, libgpiod tools
+and Python bindings, and OpenOCD. Review apt's proposed changes. Both modes
+check imports, OpenOCD, GPIO discovery and the serial device node. Neither
+changes boot configuration, requests GPIO lines, opens UART nor flashes a board.
