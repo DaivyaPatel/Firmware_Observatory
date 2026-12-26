@@ -271,3 +271,15 @@ def test_recovery_requires_coverage_for_every_recorded_case(policy):
     assert status(218_000_000) == "fail"
     sends.append((219_000_000, policy.malformed))
     assert status(220_000_000) == "fail"
+
+
+@pytest.mark.parametrize("field", ["valid", "malformed"])
+@pytest.mark.parametrize("frame", [[], [-1], [256], [True]])
+def test_policy_requires_nonempty_byte_frames(field, frame):
+    with pytest.raises(ValueError):
+        Policy.model_validate({**POLICY.model_dump(), field: frame})
+
+
+def test_policy_requires_distinct_frames():
+    with pytest.raises(ValueError, match="must differ"):
+        Policy.model_validate({**POLICY.model_dump(), "valid": POLICY.malformed})

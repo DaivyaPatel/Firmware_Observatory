@@ -2,13 +2,15 @@
 
 from collections import deque
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from observatory.emulation.normalize import ObservableTrace
 from observatory.emulation.scenario import Uart
+
+Frame = Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1)]
 
 
 class Policy(BaseModel):
@@ -19,12 +21,18 @@ class Policy(BaseModel):
     response_source: str
     response_value: int = Field(ge=0, le=255)
     response_ms: int = Field(gt=0)
-    malformed: list[int]
-    valid: list[int] = Field(min_length=1)
+    malformed: Frame
+    valid: Frame
     irq: int = Field(ge=0, le=81)
     window_ms: int = Field(gt=0)
     max_entries: int = Field(gt=0)
     allowed_resets: list[Literal["system", "iwdg"]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def distinct_frames(self) -> Self:
+        if self.valid == self.malformed:
+            raise ValueError("valid and malformed frames must differ")
+        return self
 
     @classmethod
     def load(cls, path: Path) -> "Policy":
