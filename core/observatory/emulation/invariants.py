@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from observatory.emulation.normalize import ObservableTrace
-from observatory.emulation.scenario import Uart
+from observatory.emulation.scenario import Delay, Uart
 
 Frame = Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1)]
 
@@ -52,7 +52,14 @@ def evaluate(trace: ObservableTrace, policy: Policy) -> dict[str, Outcome]:
     steps = trace.scenario.timeline
     if len(trace.samples) != len(steps) + 1:
         raise ValueError("missing timeline checkpoints")
-    end = trace.samples[-1].time_ns
+    end = 0
+    if trace.samples[0].time_ns != 0:
+        raise ValueError("expected initial checkpoint at zero")
+    for step, sample in zip(steps, trace.samples[1:], strict=True):
+        if isinstance(step, Delay):
+            end += step.duration * 1_000_000
+        if sample.time_ns != end:
+            raise ValueError("checkpoints disagree with stimulus schedule")
     if any(e.end_time_ns > end for e in events):
         raise ValueError("event beyond final checkpoint")
     results = {}

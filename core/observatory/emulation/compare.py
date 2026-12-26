@@ -49,12 +49,6 @@ def compare(left: ObservableTrace, right: ObservableTrace, policy: Policy) -> Co
         or left.emulator_assumptions != right.emulator_assumptions
     ):
         raise ValueError("comparison requires matching scenarios, profiles and emulator settings")
-    times = [0]
-    for step in left.scenario.timeline:
-        times.append(times[-1] + (step.duration * 1000000 if isinstance(step, Delay) else 0))
-    for trace in (left, right):
-        if [s.time_ns for s in trace.samples] != times:
-            raise ValueError("checkpoints disagree with stimulus schedule")
     report = evaluate_pair(left, right, policy)
     differences = []
     for name, a_result in report.left.outcomes.items():
@@ -66,7 +60,10 @@ def compare(left: ObservableTrace, right: ObservableTrace, policy: Policy) -> Co
                 if r.status == "fail" and r.evidence_ns is not None
             ]
             differences.append(
-                Difference(channel=f"invariant:{name}", time_ns=min(failures, default=times[-1]))
+                Difference(
+                    channel=f"invariant:{name}",
+                    time_ns=min(failures, default=left.samples[-1].time_ns),
+                )
             )
     old, new = _channels(left), _channels(right)
     for channel in sorted(old.keys() | new.keys()):

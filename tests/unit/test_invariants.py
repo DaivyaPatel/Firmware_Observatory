@@ -292,3 +292,11 @@ def test_simultaneous_retry_cannot_prove_recovery():
     checks = response_outcomes(POLICY, sends, [200], 300)
     assert checks["must_recover_after_malformed_frame"].status == "inconclusive"
     assert checks["must_respond_within_virtual_ms"].status == "pass"
+
+
+@pytest.mark.parametrize("index", [0, 2, -1])
+def test_standalone_check_rejects_shifted_checkpoints(index):
+    recorded = trace()
+    recorded.samples[index] = Sample(recorded.samples[index].time_ns + 1, 0, 0)
+    with pytest.raises(ValueError, match="checkpoint"):
+        evaluate(recorded, POLICY)
