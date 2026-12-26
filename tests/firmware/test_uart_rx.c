@@ -114,5 +114,21 @@ int main(void)
         if (accepted != 1u) return 18;
     }
     if (access_violation || uart_rx_error_count() != 10u) return 21;
+
+    /* Combined framing and overrun flags count once per affected character.
+     * Consecutive losses leave one gap before the next valid byte. */
+    const uint32_t framing_overrun = (1u << 1) | (1u << 3);
+    const unsigned int reads_before = data_reads;
+    const uint32_t errors_before = uart_rx_error_count();
+    receive(11u, RXNE | framing_overrun);
+    receive(22u, RXNE | framing_overrun);
+    if (uart_rx_error_count() != errors_before + 2u) return 23;
+    if (data_reads != reads_before + 2u || status_register != 0u) return 24;
+    if (uart_rx_read(&byte)) return 25;
+    receive(33u, RXNE);
+    receive(44u, RXNE);
+    if (!uart_rx_read(&byte) || byte.value != 33u || !byte.discontinuity) return 26;
+    if (!uart_rx_read(&byte) || byte.value != 44u || byte.discontinuity) return 27;
+    if (access_violation || uart_rx_read(&byte)) return 28;
     return 0;
 }
