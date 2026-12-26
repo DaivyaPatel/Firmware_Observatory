@@ -88,3 +88,21 @@ def test_replay_detects_changed_checkpoints(inputs, monkeypatch):
 
     monkeypatch.setattr("observatory.emulation.scenario.run_scenario", run)
     assert replay(inputs[0]) == {"left": True, "right": False}
+
+
+def test_serial_eligibility_depends_on_stimulus(inputs):
+    from hw_controller.rpi_agent.validation import classify
+
+    bundle = package(*inputs)
+    result = classify(bundle)
+    assert result.classification == "INPUT_LEVEL_REPLAYABLE"
+    assert result.plan.bursts[-1].offset_ns == 3000000
+    bundle.result.scenario = ScenarioSpec.load(
+        Path("emulation/scenarios/uart_overrun_recovery.yaml")
+    )
+    result = classify(bundle)
+    assert result.classification == "REGISTER_LEVEL_ONLY"
+    assert result.plan is None and result.register_steps == [1, 4]
+    bundle.result.scenario = ScenarioSpec.load(Path("emulation/scenarios/gateway_smoke.yaml"))
+    with pytest.raises(ValueError, match="not supported"):
+        classify(bundle)
