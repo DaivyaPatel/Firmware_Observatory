@@ -432,3 +432,16 @@ def compare_traces(policy: Path, left: Path, right: Path, output: Path | None = 
         typer.echo(f"Cannot compare traces: {exc}", err=True)
         raise typer.Exit(code=2) from exc
     typer.echo(f"Wrote {len(result.differences)} differing channels to {destination}")
+
+
+@app.command("group-failures")
+def group_failure_reports(reports: list[Path]) -> None:
+    """Group failures in saved DifferentialResult JSON files."""
+    from observatory.emulation.failures import group_failures
+
+    try:
+        summary = group_failures(reports)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Cannot group failures: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(summary.model_dump_json(indent=2))

@@ -230,6 +230,19 @@ faults, resets and compressed MMIO operations. PC, poll counts and timing
 differences alone do not trigger a mismatch. Inspect both sets of checks
 even when traces agree, since both builds can fail the same rule.
 
+### Group saved failures
+
+```bash
+observatory group-failures run-a/DifferentialResult.json run-b/DifferentialResult.json
+```
+
+The JSON summary lists each report once per signature. Each failed rule
+is grouped by rule name, reported fault PC and first differing observable
+channel, or `invariant` if both streams agree. Additional channel differences
+are grouped separately. The first channel indicates ordering only.
+Current Renode logs leave the fault PC null. Reports with the same rule
+and channel can therefore share a group even if the underlying causes differ.
+
 The [valid frame baseline](emulation/scenarios/valid_frame_echo.yaml)
 sends command 1 with an empty payload and CRC-8. The gateway acknowledges
 acceptance by toggling PD12. It does not echo bytes over UART.

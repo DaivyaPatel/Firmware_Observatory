@@ -190,3 +190,59 @@ def test_gateway_recovery_canary_matches_baseline_and_requires_acknowledgement()
         assert evaluate(replay, policy)[check].status == "pass"
         replay.events.insert(0, TraceNormalizer.compress([event("gpio", times[1] + 1)])[0])
         assert evaluate(replay, policy)[check].status == "fail"
+
+
+def test_group_saved_reports_by_signature():
+    from tempfile import TemporaryDirectory
+
+    from typer.testing import CliRunner
+
+    from observatory.cli import app
+    from observatory.emulation.compare import differential_result
+    from observatory.emulation.failures import FailureSummary, signatures
+
+    good = trace(event("gpio", 4000000))
+    bad = trace(event("fault", 100, 3, "HardFault"), event("gpio", 4000000))
+    result = differential_result(good, bad, POLICY)
+    assert not signatures(differential_result(good, good, POLICY))
+    shared = differential_result(bad, bad, POLICY)
+    (shared_key,) = signatures(shared)
+    assert shared_key.divergence_kind == "invariant"
+    with TemporaryDirectory(dir=Path.cwd()) as directory:
+        files = []
+        for i, pc in enumerate([None, None, 0, 0x08000010]):
+            result.invariants.right.outcomes["no_fault_handler_entry"].fault_pc = pc
+            path = Path(directory) / f"{i}.json"
+            path.write_text(result.model_dump_json(), encoding="utf-8")
+            files.append(str(path))
+        runner = CliRunner()
+        out = runner.invoke(app, ["group-failures", *files, files[0]])
+        assert out.exit_code == 0, out.output
+        summary = FailureSummary.model_validate_json(out.stdout_bytes)
+        assert summary.reports_checked == 4
+        assert {g.signature.fault_pc: g.reports for g in summary.groups} == {
+            None: files[:2],
+            0: [files[2]],
+            0x08000010: [files[3]],
+        }
+        assert all(g.signature.divergence_kind == "fault" for g in summary.groups)
+        assert (
+            out.stdout_bytes
+            == runner.invoke(app, ["group-failures", *reversed(files)]).stdout_bytes
+        )
+        Path(files[0]).write_text("{}", encoding="utf-8")
+        assert runner.invoke(app, ["group-failures", *files]).exit_code == 2
+
+
+def test_group_keeps_payload_only_differences_and_distinct_failed_rules():
+    from observatory.emulation.compare import differential_result
+    from observatory.emulation.failures import signatures
+
+    reply = event("gpio", 4000000)
+    good = trace(reply)
+    changed = trace(event("uart_tx", 10, 1, "usart2"), reply)
+    (payload,) = signatures(differential_result(good, changed, POLICY))
+    assert payload.invariant_violated is None and payload.divergence_kind == "uart_tx:usart2"
+    assert {
+        key.invariant_violated for key in signatures(differential_result(good, trace(), POLICY))
+    } == {"must_respond_within_virtual_ms", "must_recover_after_malformed_frame"}

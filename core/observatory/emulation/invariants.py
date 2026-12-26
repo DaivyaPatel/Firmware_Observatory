@@ -32,6 +32,7 @@ class Policy(BaseModel):
 
 
 class Outcome(BaseModel):
+    fault_pc: int | None = Field(default=None, ge=0, le=0xFFFFFFFF, strict=True)
     status: Literal["pass", "fail", "inconclusive"]
     evidence_ns: int | None = None
 
