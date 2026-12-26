@@ -206,6 +206,9 @@ Host timing varies across replays. Unavailable measurements are null.
 observatory check-invariants emulation/invariants/oversized_length.yaml a.trace.json b.trace.json
 ```
 
+Add `--summary` to list failures followed by inconclusive checks on stderr.
+The JSON report stays on stdout. Either outcome returns exit code 1.
+
 Supply normalized traces from the oversized-length scenario. Each side
 uses its own timeline. The example requires PD12 high within 2 virtual ms
 of the valid retry, rejects an early acknowledgement, and allows at most

@@ -321,3 +321,29 @@ def test_compressed_reads_cannot_overlap_later_events():
     recorded.events[0].end_time_ns = 201
     with pytest.raises(ValueError, match="virtual-time order"):
         evaluate(recorded, POLICY)
+
+
+def test_summary_preserves_json_and_orders_failures_before_coverage_gaps():
+    from tempfile import TemporaryDirectory
+
+    from typer.testing import CliRunner
+
+    from observatory.cli import app
+
+    left = trace(event("gpio", 4000000))
+    left.captured_irqs = []
+    with TemporaryDirectory(dir=Path.cwd()) as folder:
+        a, b = Path(folder) / "a.json", Path(folder) / "b.json"
+        a.write_text(left.model_dump_json(), encoding="utf-8")
+        b.write_text(trace().model_dump_json(), encoding="utf-8")
+        args = ["check-invariants", "emulation/invariants/oversized_length.yaml", str(a), str(b)]
+        runner = CliRunner()
+        plain = runner.invoke(app, args)
+        summary = runner.invoke(app, [*args, "--summary"])
+        assert summary.exit_code == plain.exit_code == 1
+        assert summary.stdout_bytes == plain.stdout_bytes
+        assert summary.stderr.splitlines() == [
+            "fail  right  must_recover_after_malformed_frame",
+            "fail  right  must_respond_within_virtual_ms",
+            "inconclusive  left  no_isr_storm",
+        ]

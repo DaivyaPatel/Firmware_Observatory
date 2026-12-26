@@ -380,7 +380,14 @@ def normalize_trace(log: Path) -> None:
 
 
 @app.command("check-invariants")
-def check_invariants(policy: Path, left: Path, right: Path) -> None:
+def check_invariants(
+    policy: Path,
+    left: Path,
+    right: Path,
+    summary: Annotated[
+        bool, typer.Option("--summary", help="List failures and coverage gaps on stderr.")
+    ] = False,
+) -> None:
     """Check two normalized traces independently against a YAML policy."""
     from yaml import YAMLError
 
@@ -397,11 +404,18 @@ def check_invariants(policy: Path, left: Path, right: Path) -> None:
         typer.echo(f"Cannot check invariants: {exc}", err=True)
         raise typer.Exit(code=2) from exc
     typer.echo(report.model_dump_json(indent=2))
-    if any(
-        outcome.status != "pass"
-        for side in (report.left, report.right)
-        for outcome in side.outcomes.values()
-    ):
+    issues = sorted(
+        (outcome.status, side, name)
+        for side, checks in (("left", report.left), ("right", report.right))
+        for name, outcome in checks.outcomes.items()
+        if outcome.status != "pass"
+    )
+    if summary:
+        if not issues:
+            typer.echo("All checks passed on both recordings.", err=True)
+        for status, side, name in issues:
+            typer.echo(f"{status}  {side}  {name}", err=True)
+    if issues:
         raise typer.Exit(code=1)
 
 
