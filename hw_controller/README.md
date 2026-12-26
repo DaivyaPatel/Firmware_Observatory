@@ -94,3 +94,17 @@ are sequential and peripherals can keep running while the CPU is halted.
 The adapter uses [OpenOCD register and memory commands](https://openocd.org/doc/html/General-Commands.html).
 Bench verification still requires a connected target and independent
 comparison of the reported registers with debugger readings.
+
+## Pi controller
+
+From the project root on the Pi, validate a trusted local bundle and
+print its UART schedule without opening any hardware.
+
+```sh
+python3 -m hw_controller.rpi_agent.controller artifacts/case
+```
+
+The controller accepts USART2 bursts and delays. It rejects unsupported
+steps and schedules that cannot fit on a 115200 baud 8N1 link. Byte
+offsets are relative to the start of playback. The bundle must be
+present on the Pi. No network listener is needed.
