@@ -141,3 +141,55 @@ def test_pair_preflights_both_images_and_stops_after_failure(inputs, monkeypatch
     with pytest.raises(ValueError, match="binary changed"):
         validation.run_pair(root, bundle, probe)
     assert not calls
+
+
+def test_pair_confirmation_requires_observable_evidence(inputs):
+    from hw_controller.rpi_agent.validation import Capture, PairCapture, classify, compare_pair
+
+    from observatory.emulation.compare import differential_result
+    from observatory.emulation.normalize import TraceEvent
+
+    bundle = package(*inputs)
+    right = ObservableTrace.model_validate_json(inputs[4].read_bytes())
+    left = right.model_copy(deep=True)
+    left.events.append(
+        TraceEvent(
+            kind="gpio",
+            source="PD12",
+            value=1,
+            time_ns=4000000,
+            end_time_ns=4000000,
+            end_instruction_count=None,
+            end_wall_clock_ms=None,
+        )
+    )
+    bundle.result = differential_result(left, right, inputs[-1])
+    plan = classify(bundle).plan
+    quiet = Capture(
+        plan=plan,
+        start_unix_ns=1,
+        initial_gpio=0,
+        elapsed_ns=plan.duration_ns,
+        events=[dict(kind="tx", offset_ns=b.offset_ns, data=b.data) for b in plan.bursts],
+    )
+    active = quiet.model_copy(deep=True)
+    active.events.append(dict(kind="gpio", pin=27, value=1, offset_ns=4100000))
+    pair = PairCapture(
+        left=active, right=quiet, left_sha256=left.binary_sha256, right_sha256=right.binary_sha256
+    )
+    matched = compare_pair(bundle, left, right, pair)
+    assert len(matched.findings) == 3
+    assert set(matched.findings.values()) == {"HW_CONFIRMED"}
+    assert matched.confirmation_rate == 1
+    pair.right = active
+    mismatch = compare_pair(bundle, left, right, pair)
+    assert set(mismatch.findings.values()) == {"EMULATOR_ARTIFACT"}
+    assert mismatch.confirmation_rate == 0
+    pair.left = pair.right = quiet
+    silent = compare_pair(bundle, left, right, pair)
+    assert set(silent.findings.values()) == {"NOT_ELIGIBLE_FOR_SERIAL_REPLAY"}
+    assert silent.confirmation_rate is None
+    bundle.result.scenario = ScenarioSpec.load(
+        Path("emulation/scenarios/uart_overrun_recovery.yaml")
+    )
+    assert compare_pair(bundle, left, right, None).confirmation_rate is None

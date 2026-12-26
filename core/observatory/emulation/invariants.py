@@ -88,6 +88,15 @@ def evaluate(trace: ObservableTrace, policy: Policy) -> dict[str, Outcome]:
         and e.source == policy.response_source
         and e.value == policy.response_value
     ]
+    results.update(response_outcomes(policy, sends, responses, end))
+    return results
+
+
+def response_outcomes(
+    policy: Policy, sends: list[tuple[int, list[int]]], responses: list[int], end: int
+) -> dict[str, Outcome]:
+    """Evaluate response windows using nanoseconds from one clock."""
+    results = {}
     timely = []
     recovery = []
     for i, (start, data) in enumerate(sends):

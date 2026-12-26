@@ -128,3 +128,20 @@ precision. Inspect TX lateness and verify wire timing with a logic analyzer.
 The controller rejects missed transmission windows, partial writes and
 detected GPIO sequence gaps. Keep Pi RX at a defined idle level if target
 TX is disconnected.
+
+## Compare a verified bundle on the Pi
+
+Run `python3 -m hw_controller.rpi_agent.validation artifacts/case` to inspect
+eligibility without touching the board. Adding `--flash-pair --serial SERIAL`
+erases and programs the selected target twice for eligible raw binaries.
+It leaves the second image installed. Redirect stdout to save the JSON
+report and both captures. Register-only schedules skip the probe.
+
+Each differing USART2 byte stream or PD12 edge sequence counts once.
+Response and recovery checks use host write offsets and the policy deadline.
+HW_CONFIRMED means both sides match Renode. EMULATOR_ARTIFACT means a
+measurable mismatch and does not establish its cause. Check wiring and
+timing before attributing it to the emulator. Internal channels, inconclusive
+windows, two empty streams and two failed response checks are excluded
+as NOT_ELIGIBLE_FOR_SERIAL_REPLAY. The confirmation rate is the fraction
+of eligible findings confirmed, or null when none qualify.

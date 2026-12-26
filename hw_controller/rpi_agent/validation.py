@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from yaml import YAMLError
 
 from observatory.emulation.bundle import FailureBundle, verify
+from observatory.emulation.invariants import Policy, response_outcomes
+from observatory.emulation.normalize import ObservableTrace
 from observatory.emulation.scenario import Usart2Irq
 
 
@@ -69,6 +71,86 @@ def run_pair(root: Path, bundle: FailureBundle, probe: OpenOcdProbe) -> PairCapt
         )
 
 
+Label = Literal["HW_CONFIRMED", "EMULATOR_ARTIFACT", "NOT_ELIGIBLE_FOR_SERIAL_REPLAY"]
+
+
+class ValidationReport(BaseModel):
+    eligibility: Eligibility
+    captures: PairCapture | None
+    findings: dict[str, Label]
+    confirmation_rate: float | None
+
+
+def _observed(capture: Capture, policy: Policy) -> dict[str, list[int] | str]:
+    sends = [(e["offset_ns"], e["data"]) for e in capture.events if e["kind"] == "tx"]
+    if [data for _, data in sends] != [b.data for b in capture.plan.bursts]:
+        raise ValueError("capture does not contain the planned transmissions")
+    signals: dict[str, list[tuple[int, int]]] = {"gpio:PD12": [], "uart_tx:usart2": []}
+    for event in capture.events:
+        t = event["offset_ns"]
+        if event["kind"] == "gpio" and event["pin"] == 27:
+            signals["gpio:PD12"].append((t, event["value"]))
+        elif event["kind"] == "rx":
+            signals["uart_tx:usart2"].extend((t, v) for v in event["data"])
+    observed: dict[str, list[int] | str] = {
+        key: [v for _, v in values] for key, values in signals.items()
+    }
+    channel = f"{policy.response_kind}:{policy.response_source}"
+    if policy.uart == "usart2" and channel in signals:
+        replies = [t for t, v in signals[channel] if v == policy.response_value]
+        checks = response_outcomes(policy, sends, replies, capture.elapsed_ns)
+        for name, outcome in checks.items():
+            observed[f"invariant:{name}"] = outcome.status
+    return observed
+
+
+def compare_pair(
+    bundle: FailureBundle, left: ObservableTrace, right: ObservableTrace, pair: PairCapture | None
+) -> ValidationReport:
+    eligibility = classify(bundle)
+    report = bundle.result.invariants
+    expected: dict[str, tuple[list[int] | str, list[int] | str]] = {}
+    for diff in bundle.result.differences:
+        channel = diff.channel
+        expected[channel] = (
+            [e.value for e in left.events if f"{e.kind}:{e.source}" == channel],
+            [e.value for e in right.events if f"{e.kind}:{e.source}" == channel],
+        )
+    for name, check in report.left.outcomes.items():
+        statuses = (check.status, report.right.outcomes[name].status)
+        if "fail" in statuses or statuses[0] != statuses[1]:
+            expected[f"invariant:{name}"] = statuses
+    findings: dict[str, Label] = dict.fromkeys(expected, "NOT_ELIGIBLE_FOR_SERIAL_REPLAY")
+    if eligibility.plan is not None:
+        if (
+            pair is None
+            or pair.left.plan != eligibility.plan
+            or pair.right.plan != eligibility.plan
+        ):
+            raise ValueError("expected matching hardware plans")
+        if (pair.left_sha256, pair.right_sha256) != (left.binary_sha256, right.binary_sha256):
+            raise ValueError("hardware images disagree with traces")
+        a, b = _observed(pair.left, report.policy), _observed(pair.right, report.policy)
+        for key, reference in expected.items():
+            if key not in a or key not in b:
+                continue
+            actual = (a[key], b[key])
+            if "inconclusive" in reference or "inconclusive" in actual:
+                continue
+            # Silence on both sides cannot distinguish a disconnected bench.
+            if actual == ([], []) or actual == ("fail", "fail"):
+                continue
+            findings[key] = "HW_CONFIRMED" if actual == reference else "EMULATOR_ARTIFACT"
+    count = sum(label != "NOT_ELIGIBLE_FOR_SERIAL_REPLAY" for label in findings.values())
+    confirmed = list(findings.values()).count("HW_CONFIRMED")
+    return ValidationReport(
+        eligibility=eligibility,
+        captures=pair,
+        findings=findings,
+        confirmation_rate=confirmed / count if count else None,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
@@ -80,10 +162,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.flash_pair and not args.serial:
         parser.error("--flash-pair requires --serial")
     try:
-        bundle, _, _ = verify(args.bundle.resolve())
+        bundle, left, right = verify(args.bundle.resolve())
         if args.flash_pair:
-            pair = run_pair(args.bundle.resolve(), bundle, OpenOcdProbe(serial=args.serial))
-            print(pair.model_dump_json(indent=2))
+            pair = None
+            if classify(bundle).plan is not None:
+                pair = run_pair(args.bundle.resolve(), bundle, OpenOcdProbe(serial=args.serial))
+            print(compare_pair(bundle, left, right, pair).model_dump_json(indent=2))
         else:
             print(classify(bundle).model_dump_json(indent=2))
     except (ImportError, ValueError, OSError, RuntimeError, YAMLError) as exc:
