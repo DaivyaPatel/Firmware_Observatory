@@ -59,3 +59,23 @@ The second command uses sudo and apt to install pyserial, libgpiod tools
 and Python bindings, and OpenOCD. Review apt's proposed changes. Both modes
 check imports, OpenOCD, GPIO discovery and the serial device node. Neither
 changes boot configuration, requests GPIO lines, opens UART nor flashes a board.
+
+## ST-LINK operations
+
+Run from the repository root with the Python project installed. Use OpenOCD
+0.12 with the ST-LINK HLA driver, SWD and a connected NRST line. Pass the
+adapter serial to select one probe, or connect only one. Verify the target
+and back up its contents first. Programming erases whole affected sectors.
+
+```python
+from pathlib import Path
+from hw_controller.probe.openocd import OpenOcdProbe
+
+probe = OpenOcdProbe(serial="REPLACE_WITH_ADAPTER_SERIAL")
+probe.flash_firmware(Path("gateway.bin"), 0x08000000)
+probe.hard_reset()
+```
+
+Programming validates the raw image size and initial vectors, stages a
+private copy and requests readback verification. Reset is a separate
+operation. If OpenOCD times out, check the board state before retrying.
