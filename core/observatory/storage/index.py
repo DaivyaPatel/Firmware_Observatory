@@ -3,9 +3,13 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import JsonValue
+
 from observatory.loader.provenance import BinaryProvenance
+from observatory.storage.artifacts import read_artifact
 
 _SCHEMA = (
     """CREATE TABLE binaries (
@@ -44,6 +48,27 @@ _SCHEMA = (
 )
 
 
+_MIGRATIONS = (
+    _SCHEMA,
+    ("CREATE INDEX runs_by_profile ON runs(profile_sha256,id DESC)",),
+)
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if not 0 <= version <= len(_MIGRATIONS):
+        raise ValueError(f"unsupported index version {version}")
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if (version == 0 and tables) or (
+        version and not {"runs", "binaries", "profiles", "artifacts"} <= tables
+    ):
+        raise ValueError("unrecognized index database")
+    for index in range(version, len(_MIGRATIONS)):
+        for statement in _MIGRATIONS[index]:
+            db.execute(statement)
+        db.execute(f"PRAGMA user_version = {index + 1}")
+
+
 @contextmanager
 def open_index(path: Path) -> Iterator[sqlite3.Connection]:
     """Create or reopen an index and close it even on rollback."""
@@ -51,13 +76,7 @@ def open_index(path: Path) -> Iterator[sqlite3.Connection]:
         db.execute("PRAGMA foreign_keys = ON")
         with db:
             db.execute("BEGIN IMMEDIATE")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                for statement in _SCHEMA:
-                    db.execute(statement)
-                db.execute("PRAGMA user_version = 1")
-            elif version != 1:
-                raise ValueError(f"unsupported index version {version}")
+            _migrate(db)
         with db:
             yield db
 
@@ -106,3 +125,37 @@ def index_run(
         key,
     ).fetchone()
     return int(row[0])
+
+
+@dataclass(frozen=True)
+class Run:
+    id: int
+    created_at: str
+    left_sha256: str
+    right_sha256: str
+    profile_sha256: str
+    environment_sha256: str
+    settings_sha256: str
+
+
+def list_runs(db: sqlite3.Connection, *, profile_sha256: str | None = None) -> list[Run]:
+    """Return the most recently indexed pairs first."""
+    sql = """SELECT id,created_at,left_sha256,right_sha256,profile_sha256,
+             environment_sha256,settings_sha256 FROM runs"""
+    params: tuple[str, ...] = ()
+    if profile_sha256 is not None:
+        sql += " WHERE profile_sha256=?"
+        params = (profile_sha256,)
+    return [Run(*row) for row in db.execute(sql + " ORDER BY id DESC", params)]
+
+
+def get_findings_for_run(db: sqlite3.Connection, root: Path, run_id: int) -> list[JsonValue]:
+    """Return verified finding documents in stable digest order."""
+    if db.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone() is None:
+        raise KeyError(run_id)
+    rows = db.execute(
+        """SELECT artifact_sha256 FROM diff_findings
+                    WHERE run_id=? ORDER BY artifact_sha256""",
+        (run_id,),
+    )
+    return [read_artifact(root, row[0]) for row in rows]

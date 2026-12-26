@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -6,7 +7,13 @@ import pytest
 
 from observatory.loader.provenance import BinaryProvenance
 from observatory.storage.artifacts import artifact_path, put_artifact, read_artifact
-from observatory.storage.index import index_run, open_index
+from observatory.storage.index import (
+    _SCHEMA,
+    get_findings_for_run,
+    index_run,
+    list_runs,
+    open_index,
+)
 
 
 @pytest.fixture
@@ -101,3 +108,39 @@ def test_corrupt_blob_is_never_overwritten(root):
             put_artifact(db, root, key, "mmio_accesses", [])
         with pytest.raises(ValueError):
             put_artifact(db, root, key, "diff_findings", float("nan"))
+
+
+def test_migration_preserves_cached_run_and_findings(root):
+    path = root / "runs.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        for statement in _SCHEMA:
+            db.execute(statement)
+        db.execute("PRAGMA user_version = 1")
+        first = run(db)
+        put_artifact(db, root, first, "diff_findings", {"name": "changed"})
+    with open_index(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert run(db) == first
+        second = run(db, profile="f")
+        assert [r.id for r in list_runs(db)] == [second, first]
+        assert [r.id for r in list_runs(db, profile_sha256="c" * 64)] == [first]
+        assert get_findings_for_run(db, root, first) == [{"name": "changed"}]
+        assert get_findings_for_run(db, root, second) == []
+        with pytest.raises(KeyError):
+            get_findings_for_run(db, root, 999)
+    with open_index(path) as db:
+        assert run(db) == first
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+@pytest.mark.parametrize("version", [0, 999])
+def test_unrelated_or_newer_database_is_untouched(root, version):
+    path = root / "other.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE unrelated(id INTEGER)")
+        db.execute(f"PRAGMA user_version={version}")
+    with pytest.raises(ValueError), open_index(path):
+        pytest.fail("unexpected migration")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (version,)
+        assert db.execute("SELECT name FROM sqlite_master").fetchall() == [("unrelated",)]

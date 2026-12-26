@@ -17,6 +17,19 @@ Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside mi
 
 ---
 
+## Local storage
+
+Use `observatory.storage.index.open_index(path)` as a context manager.
+It migrates SQLite metadata on open. `index_run` reuses the ordered binary
+pair only for matching profile, environment and settings digests.
+`list_runs` returns newest entries first and accepts a profile digest.
+
+`observatory.storage.artifacts.put_artifact` publishes JSON under
+`<root>/artifacts/<prefix>/<sha256>.json` using filesystem hard links.
+Pass the same root to `get_findings_for_run` to verify and load findings.
+Back up the database and artifact directory together. A rolled-back write
+can leave an unreferenced file.
+
 ## Primary Target
 
 The sensor gateway targets the STM32F407VG on the STM32F4 Discovery board.
