@@ -300,3 +300,24 @@ def test_standalone_check_rejects_shifted_checkpoints(index):
     recorded.samples[index] = Sample(recorded.samples[index].time_ns + 1, 0, 0)
     with pytest.raises(ValueError, match="checkpoint"):
         evaluate(recorded, POLICY)
+
+
+@pytest.mark.parametrize(("count", "end"), [(1, 99), (1, 101), (2, 100)])
+def test_invalid_gpio_record_rejected(count, end):
+    recorded = trace(event("gpio", 100))
+    recorded.events[0].count = count
+    recorded.events[0].end_time_ns = end
+    with pytest.raises(ValueError, match="event|compressed"):
+        evaluate(recorded, POLICY)
+
+
+def test_compressed_reads_cannot_overlap_later_events():
+    def read(ns):
+        return Observation(kind="mmio_read", source="status", time_ns=ns, value=0, address=0, pc=0)
+
+    recorded = trace(read(100), read(200), event("gpio", 200))
+    assert recorded.events[0].count == 2
+    evaluate(recorded, POLICY)
+    recorded.events[0].end_time_ns = 201
+    with pytest.raises(ValueError, match="virtual-time order"):
+        evaluate(recorded, POLICY)

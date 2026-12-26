@@ -47,7 +47,14 @@ class Outcome(BaseModel):
 
 def evaluate(trace: ObservableTrace, policy: Policy) -> dict[str, Outcome]:
     events = trace.events
-    if any(a.time_ns > b.time_ns for a, b in zip(events, events[1:], strict=False)):
+    for event in events:
+        if event.end_time_ns < event.time_ns:
+            raise ValueError("event ends before its start")
+        if event.count > 1 and event.kind != "mmio_read":
+            raise ValueError("only MMIO reads can be compressed")
+        if event.count == 1 and event.end_time_ns != event.time_ns:
+            raise ValueError("single event spans multiple timestamps")
+    if any(a.end_time_ns > b.time_ns for a, b in zip(events, events[1:], strict=False)):
         raise ValueError("events must be in virtual-time order")
     steps = trace.scenario.timeline
     if len(trace.samples) != len(steps) + 1:
