@@ -57,7 +57,9 @@ root on the Pi, run the read-only check first.
 
 The second command uses sudo and apt to install pyserial, libgpiod tools
 and Python bindings, and OpenOCD. Review apt's proposed changes. Both modes
-check imports, OpenOCD, GPIO discovery and the serial device node. Neither
+check the pyserial and libgpiod v2 APIs, OpenOCD, GPIO discovery and the
+serial and gpiochip0 device nodes. Run the check again with the controller
+interpreter if it differs from the system Python. Neither
 changes boot configuration, requests GPIO lines, opens UART nor flashes a board.
 
 ## ST-LINK operations

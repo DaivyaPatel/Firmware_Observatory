@@ -11,6 +11,11 @@ def pi(monkeypatch):
     model.read_bytes.return_value = b"Raspberry Pi 4 Model B Rev 1.4\0"
     monkeypatch.setattr(setup_pi, "MODEL", model)
     monkeypatch.setattr(setup_pi, "SERIAL", Mock())
+    monkeypatch.setattr(setup_pi, "GPIO", Mock())
+    import sys
+
+    monkeypatch.setitem(sys.modules, "serial", Mock())
+    monkeypatch.setitem(sys.modules, "gpiod", Mock())
     runner = Mock()
     monkeypatch.setattr(subprocess, "run", runner)
     return runner
@@ -44,3 +49,22 @@ def test_missing_uart_fails_check(pi):
     setup_pi.SERIAL.is_char_device.return_value = False
     with pytest.raises(RuntimeError, match="serial0"):
         setup_pi.setup(False)
+
+
+def test_controller_gpio_device_required(pi):
+    setup_pi.GPIO.is_char_device.return_value = False
+    with pytest.raises(RuntimeError, match="gpiochip0"):
+        setup_pi.setup(False)
+
+
+@pytest.mark.parametrize(
+    ("module", "attribute", "message"),
+    [("serial", "Serial", "pyserial"), ("gpiod", "request_lines", "version 2")],
+)
+def test_incompatible_bindings_stop_before_device_checks(pi, module, attribute, message):
+    import sys
+
+    delattr(sys.modules[module], attribute)
+    with pytest.raises(RuntimeError, match=message):
+        setup_pi.setup(False)
+    pi.assert_not_called()
