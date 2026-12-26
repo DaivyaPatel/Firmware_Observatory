@@ -1,13 +1,16 @@
 """Validate saved regression schedules against the Pi USART2 bench."""
 
 import argparse
+import subprocess
 import sys
+from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
 from hw_controller.probe.openocd import OpenOcdProbe
+from hw_controller.rpi_agent import analyzer
 from hw_controller.rpi_agent.controller import Capture, Plan, run_hardware, schedule
 from pydantic import BaseModel
 from yaml import YAMLError
@@ -42,7 +45,9 @@ class PairCapture(BaseModel):
     right_sha256: str
 
 
-def run_pair(root: Path, bundle: FailureBundle, probe: OpenOcdProbe) -> PairCapture:
+def run_pair(
+    root: Path, bundle: FailureBundle, probe: OpenOcdProbe, *, sigrok: Path | None = None
+) -> PairCapture:
     plan = classify(bundle).plan
     if plan is None:
         raise ValueError("register-only schedule cannot be sent over UART")
@@ -56,12 +61,18 @@ def run_pair(root: Path, bundle: FailureBundle, probe: OpenOcdProbe) -> PairCapt
                 raise ValueError(f"binary changed before replay: {name}")
             (staged / name).write_bytes(image)
 
+        if sigrok is not None:
+            analyzer.preflight(sigrok)
+
         def capture(name: str) -> Capture:
             def prepare() -> None:
                 probe.flash_firmware(staged / name)
                 probe.hard_reset()
+                if sigrok is not None:
+                    stack.enter_context(analyzer.record(sigrok / Path(name).stem, plan))
 
-            return run_hardware(plan, before_play=prepare)
+            with ExitStack() as stack:
+                return run_hardware(plan, before_play=prepare)
 
         return PairCapture(
             left=capture("left.bin"),
@@ -158,7 +169,15 @@ def main(argv: list[str] | None = None) -> int:
         "--flash-pair", action="store_true", help="erase and program both images in sequence"
     )
     parser.add_argument("--serial", help="ST-LINK adapter serial")
+    parser.add_argument(
+        "--sigrok",
+        type=Path,
+        metavar="NEW_DIRECTORY",
+        help="capture an fx2lafw session for each image",
+    )
     args = parser.parse_args(argv)
+    if args.sigrok and not args.flash_pair:
+        parser.error("--sigrok requires --flash-pair")
     if args.flash_pair and not args.serial:
         parser.error("--flash-pair requires --serial")
     try:
@@ -166,11 +185,29 @@ def main(argv: list[str] | None = None) -> int:
         if args.flash_pair:
             pair = None
             if classify(bundle).plan is not None:
-                pair = run_pair(args.bundle.resolve(), bundle, OpenOcdProbe(serial=args.serial))
-            print(compare_pair(bundle, left, right, pair).model_dump_json(indent=2))
+                pair = run_pair(
+                    args.bundle.resolve(),
+                    bundle,
+                    OpenOcdProbe(serial=args.serial),
+                    sigrok=args.sigrok,
+                )
+            result = compare_pair(bundle, left, right, pair).model_dump_json(indent=2)
+            if args.sigrok and pair is not None:
+                with (args.sigrok / "HardwareValidationResult.json").open(
+                    "x", encoding="utf-8"
+                ) as stream:
+                    print(result, file=stream)
+            print(result)
         else:
             print(classify(bundle).model_dump_json(indent=2))
-    except (ImportError, ValueError, OSError, RuntimeError, YAMLError) as exc:
+    except (
+        subprocess.SubprocessError,
+        ImportError,
+        ValueError,
+        OSError,
+        RuntimeError,
+        YAMLError,
+    ) as exc:
         print(f"Hardware validation: {exc}", file=sys.stderr)
         return 2
     return 0

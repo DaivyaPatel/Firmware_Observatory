@@ -145,3 +145,23 @@ timing before attributing it to the emulator. Internal channels, inconclusive
 windows, two empty streams and two failed response checks are excluded
 as NOT_ELIGIBLE_FOR_SERIAL_REPLAY. The confirmation rate is the fraction
 of eligible findings confirmed, or null when none qualify.
+
+## Optional independent timing capture
+
+On the Pi, install sigrok-cli and check that
+`sigrok-cli -d fx2lafw --show` lists D0, D1 and D2. Use one analyzer.
+Monitor Pi TX on D0, target TX on D1 and PD12 on D2 with a shared ground.
+Keep an unused D1 at idle high. Use inputs compatible with the bench voltage.
+
+Append `--sigrok artifacts/new-session` to the flash-pair command.
+The parent must exist and the session directory must be new. Acquisition
+starts after each reset with a one-second startup allowance before playback.
+This changes reset-to-stimulus timing. The first falling edge on D0 triggers
+2 MHz sampling for the plan duration plus 10 ms.
+
+Each side produces a .sr session and a CSV of UART start samples (8N1,
+decimal bytes), initial PD12 level and transitions. Offsets are relative
+to capture start. Compare inter-byte and response intervals with the Pi
+events in HardwareValidationResult.json. The analyzer does not change
+the confirmation rate. Short captures, framing errors and unexpected Pi
+TX bytes abort the run. Partial sessions may remain for inspection.

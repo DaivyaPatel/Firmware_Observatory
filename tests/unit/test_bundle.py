@@ -193,3 +193,72 @@ def test_pair_confirmation_requires_observable_evidence(inputs):
         Path("emulation/scenarios/uart_overrun_recovery.yaml")
     )
     assert compare_pair(bundle, left, right, None).confirmation_rate is None
+
+
+def test_analyzer_pair_artifacts(inputs, monkeypatch):
+    from unittest.mock import MagicMock, Mock
+
+    from hw_controller.rpi_agent import analyzer, validation
+
+    bundle = package(*inputs)
+    plan = validation.classify(bundle).plan
+    directory = inputs[0].parent / "sessions"
+    samples = bytearray([3] * 30000)
+    for burst in plan.bursts:
+        start = (burst.offset_ns - plan.bursts[0].offset_ns) // 500
+        for j, value in enumerate(burst.data):
+            for k, bit in enumerate([0, *[(value >> i) & 1 for i in range(8)], 1]):
+                index = j * 10 + k
+                lo = start + round(index * analyzer.RATE / plan.baud)
+                hi = start + round((index + 1) * analyzer.RATE / plan.baud)
+                samples[lo:hi] = bytes([2 + bit]) * (hi - lo)
+    samples[2500] |= 4
+    process = MagicMock()
+    process.__enter__.return_value = process
+    process.poll.return_value = None
+    process.wait.return_value = 0
+
+    def launch(command, **kwargs):
+        assert "D0=f" in command
+        Path(command[-1]).write_bytes(b"mock session")
+        return process
+
+    def play(plan, *, before_play):
+        before_play()
+        return validation.Capture(
+            plan=plan,
+            start_unix_ns=1,
+            initial_gpio=0,
+            elapsed_ns=plan.duration_ns,
+            events=[dict(kind="tx", offset_ns=b.offset_ns, data=b.data) for b in plan.bursts],
+        )
+
+    monkeypatch.setattr(analyzer.subprocess, "Popen", launch)
+    monkeypatch.setattr(analyzer.subprocess, "run", Mock(return_value=Mock(stdout=bytes(samples))))
+    monkeypatch.setattr(analyzer.time, "sleep", Mock())
+    probe = Mock()
+    probe.validate_image = validation.OpenOcdProbe.validate_image
+    monkeypatch.setattr(validation, "OpenOcdProbe", probe)
+    monkeypatch.setattr(validation, "run_hardware", play)
+    args = [str(inputs[0]), "--flash-pair", "--serial", "abc", "--sigrok", str(directory)]
+    assert validation.main(args) == 0
+    for side in ("left", "right"):
+        assert (directory / f"{side}.sr").is_file()
+        csv = (directory / f"{side}.csv").read_text()
+        assert "2500,1250000,PD12,1" in csv
+        assert "0,0,pi_tx,170" in csv
+    validation.ValidationReport.model_validate_json(
+        (directory / "HardwareValidationResult.json").read_bytes()
+    )
+    assert validation.main(args) == 2
+    assert probe.return_value.flash_firmware.call_count == 2
+    with pytest.raises(ValueError, match="TX differs"):
+        analyzer.decode(bytes([3] * 30000), plan, directory / "bad.csv")
+    with pytest.raises(ValueError, match="invalid UART"):
+        list(analyzer.uart(bytes(200), plan.baud))
+    with (
+        pytest.raises(RuntimeError, match="playback failed"),
+        analyzer.record(directory / "failed", plan),
+    ):
+        raise RuntimeError("playback failed")
+    process.kill.assert_called()
