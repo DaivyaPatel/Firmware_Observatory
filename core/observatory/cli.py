@@ -445,3 +445,27 @@ def group_failure_reports(reports: list[Path]) -> None:
         typer.echo(f"Cannot group failures: {exc}", err=True)
         raise typer.Exit(code=2) from exc
     typer.echo(summary.model_dump_json(indent=2))
+
+
+@app.command("bundle-failure")
+def bundle_failure(
+    destination: Path,
+    profile: Path,
+    policy: Path,
+    left: Path,
+    right: Path,
+    left_trace: Path,
+    right_trace: Path,
+) -> None:
+    """Package a failing pair of normalized traces and their replay inputs."""
+    from yaml import YAMLError
+
+    from observatory.emulation.bundle import package
+    from observatory.emulation.invariants import Policy
+
+    try:
+        package(destination, profile, left, right, left_trace, right_trace, Policy.load(policy))
+    except (ValueError, OSError, YAMLError) as exc:
+        typer.echo(f"Cannot package failure: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"Wrote {destination}")
