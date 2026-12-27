@@ -604,7 +604,7 @@ def hardware_verify(
     bundle_path: Path, report: Path | None = None, json_output: JsonOutput = False
 ) -> None:
     """Check serial eligibility or recheck a saved Pi report without device access."""
-    from hw_controller.rpi_agent.validation import ValidationReport, classify, compare_pair
+    from hw_controller.rpi_agent.validation import classify, verify_report
     from yaml import YAMLError
 
     from observatory.emulation.bundle import verify
@@ -614,12 +614,7 @@ def hardware_verify(
         if report is None:
             _emit(classify(bundle).model_dump_json(indent=2), json_output)
             return
-        saved = ValidationReport.model_validate_json(report.read_bytes())
-        if saved.captures is not None and classify(bundle).plan is None:
-            raise ValueError("unexpected serial captures for register-only schedule")
-        actual = compare_pair(bundle, left, right, saved.captures)
-        if saved != actual:
-            raise ValueError("saved hardware verdicts disagree with captures")
+        actual = verify_report(report, bundle, left, right)
     except (OSError, ValueError, RuntimeError, YAMLError, KeyError, TypeError) as exc:
         typer.echo(f"Cannot verify hardware evidence: {exc}", err=True)
         raise typer.Exit(code=2) from exc
@@ -664,7 +659,11 @@ def run_all(
 
 @app.command("report")
 def report_command(
-    bundle_path: Path, output: Path = Path("report.html"), json_output: JsonOutput = False
+    bundle_path: Path,
+    output: Path = Path("report.html"),
+    queue: Path | None = None,
+    hardware: Path | None = None,
+    json_output: JsonOutput = False,
 ) -> None:
     """Write a self-contained HTML report from a verified failure bundle."""
     from yaml import YAMLError
@@ -672,7 +671,7 @@ def report_command(
     from observatory.reporting.html import write_report
 
     try:
-        write_report(bundle_path, output)
+        write_report(bundle_path, output, queue=queue, hardware=hardware)
     except (OSError, ValueError, RuntimeError, YAMLError, UnsupportedTargetError) as exc:
         typer.echo(f"Cannot generate report: {exc}", err=True)
         raise typer.Exit(code=2) from exc

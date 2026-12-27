@@ -403,3 +403,76 @@ def test_offline_html_report(inputs):
     other = destination.with_name("other.html")
     assert runner.invoke(app, [*args[:3], str(other)]).exit_code == 2
     assert not other.exists()
+
+
+def test_html_links_and_optional_evidence(inputs):
+    import re
+
+    from hw_controller.rpi_agent.validation import Capture, PairCapture, classify, compare_pair
+
+    from observatory.diff.changes import Finding, Kind
+    from observatory.diff.queue import Review, TestingPriorityQueue
+    from observatory.reporting.html import write_report
+
+    root = inputs[0]
+    bundle = package(*inputs)
+    trace = ObservableTrace.model_validate_json(inputs[4].read_bytes())
+    queue = TestingPriorityQueue(
+        left_sha256=trace.binary_sha256,
+        right_sha256=trace.binary_sha256,
+        profile_sha256=trace.profile_sha256,
+        svd_sha256=bundle.files["profiles/svd/STM32F407.svd"],
+        matched_functions=2,
+        items=[
+            Review(
+                score=score,
+                scenario="example",
+                mutator="none",
+                finding=Finding(
+                    kind=Kind.STRUCTURAL_CHANGE,
+                    left=0x08000000 + score,
+                    right=0x08000020,
+                    before=(),
+                    after=(),
+                    old_checks=((0x08000024, "<script>bad()</script>"),),
+                ),
+            )
+            for score in [10, 20]
+        ],
+    )
+    source = root.parent / "queue.json"
+    source.write_text(queue.model_dump_json(), encoding="utf-8")
+    plan = classify(bundle).plan
+    capture = Capture(
+        plan=plan,
+        start_unix_ns=1,
+        initial_gpio=0,
+        elapsed_ns=plan.duration_ns,
+        events=[dict(kind="tx", offset_ns=b.offset_ns, data=b.data) for b in plan.bursts],
+    )
+    pair = PairCapture(
+        left=capture,
+        right=capture,
+        left_sha256=trace.binary_sha256,
+        right_sha256=trace.binary_sha256,
+    )
+    validation = compare_pair(bundle, trace, trace, pair)
+    hardware = root.parent / "hardware.json"
+    hardware.write_text(validation.model_dump_json(), encoding="utf-8")
+    output = root.parent / "review.html"
+    write_report(root, output, queue=source, hardware=hardware)
+    page = output.read_text(encoding="utf-8")
+    assert page.index("0x08000014") < page.index("0x0800000A")
+    assert "0x08000024" in page and "&lt;script&gt;" in page
+    assert "NOT_ELIGIBLE_FOR_SERIAL_REPLAY" in page and "observatory replay" in page
+    ids = re.findall(' id="([^"]+)"', page)
+    assert len(ids) == len(set(ids))
+    assert set(re.findall('href="#([^"]+)"', page)) <= set(ids)
+    queue.profile_sha256 = "0" * 64
+    source.write_text(queue.model_dump_json(), encoding="utf-8")
+    with pytest.raises(ValueError, match="queue provenance"):
+        write_report(root, output, queue=source)
+    validation.confirmation_rate = 1
+    hardware.write_text(validation.model_dump_json(), encoding="utf-8")
+    with pytest.raises(ValueError, match="verdicts"):
+        write_report(root, output, hardware=hardware)

@@ -31,9 +31,21 @@ code{font: .9rem/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
 a{color:#006861;text-underline-offset:3px}
 :target{outline:2px solid #138678;outline-offset:-2px}
 @media print{.scroll{max-height:none;overflow:visible}section{padding:4px}tr{break-inside:avoid}}
+summary{cursor:pointer;font-weight:600}
+nav{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 20px}
+.trace{table-layout:fixed;min-width:640px}
+.trace th:first-child{width:145px}
+.trace td{overflow-wrap:anywhere}
+.cmd{display:block;padding:12px;background:#eef3f6;user-select:all;white-space:pre-wrap}
 </style>
 </head>
 <body><main>
+{% macro addr(value) %}{% if value is not none %}<code>{{ '0x%08X'|format(value) }}</code>{% endif %}{% endmacro %}
+{% macro event(e) %}
+{% if e %}<div><code>{{ e.kind }} {{ e.source }} = {{ '0x%X'|format(e.value) }}</code>
+{% if e.address is not none %}at {{ addr(e.address) }} PC {{ addr(e.pc) }}{% endif %}
+{% if e.count > 1 %} &times; {{ e.count }} through {{ e.end_time_ns }} ns{% endif %}</div>{% endif %}
+{% endmacro %}
 <header>
 <small>Firmware Observatory / Regression evidence</small>
 <h1>Firmware comparison</h1>
@@ -44,12 +56,28 @@ a{color:#006861;text-underline-offset:3px}
 <div class="stat">Virtual duration<b>{{ left.samples[-1].time_ns / 1000000 }} ms</b></div>
 </div>
 </header>
-<section><h2>Behavioral checks</h2>
+<nav><a href="#images">Images</a><a href="#checks">Checks</a><a href="#changes">Changes</a>
+<a href="#trace">Trace</a><a href="#bench">Hardware</a><a href="#replay">Replay</a></nav>
+<section id="images"><h2>Binary provenance</h2>
+<p>{{ profile }} &middot; Profile SHA-256 <code>{{ left.profile_sha256 }}</code></p>
+<div class="grid">
+{% for digest,size,fmt,vectors in images %}
+<div><h3>Firmware {{ 'AB'[loop.index0] }} &middot; {{ fmt|upper }} &middot; {{ size }} bytes</h3>
+<code>{{ digest }}</code>
+{% if not vectors %}<p class="badge">No vector candidate found</p>
+{% else %}
+<p>Top vector hypothesis {{ addr(vectors[0].address) }} &middot; Score {{ '%.3f'|format(vectors[0].score) }}</p>
+{% if vectors|length > 1 %}<p class="badge">Ambiguous placement &middot; {{ vectors|length }} candidates</p>{% endif %}
+<details><summary>Heuristic evidence</summary>
+{% for vector in vectors %}<p>{{ addr(vector.address) }} &middot; {{ '%.3f'|format(vector.score) }} &middot; {{ vector.explanation }}</p>{% endfor %}
+</details>{% endif %}</div>
+{% endfor %}</div></section>
+<section id="checks"><h2>Behavioral checks</h2>
 <div class="scroll"><table>
 <thead><tr><th>Invariant</th><th>Firmware A</th><th>Firmware B</th></tr></thead>
 <tbody>
 {% for key in result.invariants.left.outcomes %}
-<tr><td>{{ key|replace('_',' ') }}</td>
+<tr><td><a href="#replay">{{ key|replace('_',' ') }}</a></td>
 {% for side in [result.invariants.left,result.invariants.right] %}
 {% set outcome = side.outcomes[key] %}
 <td><span class="badge {{ outcome.status }}">{{ outcome.status }}</span>
@@ -57,6 +85,55 @@ a{color:#006861;text-underline-offset:3px}
 {% endfor %}</tr>
 {% endfor %}
 </tbody></table></div></section>
+<section id="changes"><h2>Hardware-aware changes</h2>
+{% if queue and queue.items %}
+<p>Ordered by review score. Static changes alone do not establish the cause of a trace difference.</p>
+<div class="scroll"><table><thead><tr><th>Score</th><th>Finding</th><th>A function</th><th>B function</th><th>Evidence</th></tr></thead><tbody>
+{% for item in queue.items|sort(attribute='score',reverse=true) %}
+{% set f=item.finding %}{% set rank=loop.index %}
+<tr id="finding-{{ loop.index }}"><td>{{ item.score }}</td><td>{{ f.kind.value }}</td>
+{% for function,accesses,checks in [(f.left,f.before,f.old_checks),(f.right,f.after,f.new_checks)] %}
+<td><a href="#site-{{ loop.index }}-{{ rank }}">{{ addr(function) }}</a>
+<div id="site-{{ loop.index }}-{{ rank }}">
+<small style="color:#36556b">Entry {{ addr(function) }}</small>
+{% for a in accesses %}
+<p>{{ a.access_type }} {{ a.peripheral or '' }} {{ a.register_name or '' }} {{ addr(a.address) }} at {{ addr(a.instruction) }}</p>
+{% endfor %}
+{% for pc,check in checks %}<p>{{ addr(pc) }} {{ check }}</p>{% endfor %}
+</div></td>
+{% endfor %}
+<td><a href="#replay">Replay pair</a></td></tr>
+{% endfor %}</tbody></table></div>
+{% elif queue %}<p>No prioritized changes in the supplied queue.</p>
+{% else %}<p>No static queue supplied. Function addresses are unavailable.</p>{% endif %}
+<h3>First difference per observed channel</h3>
+{% for d in result.differences %}
+<p><strong>{{ d.channel }}</strong> &middot; {{ d.time_ns }} ns &middot;
+{% if d.left or d.right %}<a href="#t-{{ d.time_ns }}">Trace evidence</a>{% else %}<a href="#checks">Invariant evidence</a>{% endif %}
+&middot; <a href="#replay">Replay pair</a></p>
+{% else %}<p>No channel differences. Both images can still fail the same check.</p>{% endfor %}
+</section>
+<section id="trace"><h2>Renode timeline</h2>
+<p>Events aligned by virtual time. Blank cells indicate no recorded event at that timestamp.</p>
+<div class="scroll"><table class="trace">
+<thead><tr><th>Virtual ns</th><th>Firmware A</th><th>Firmware B</th></tr></thead><tbody>
+{% for t,a,b in rows %}<tr id="t-{{ t }}"><td>{{ t }}</td>
+{% for events in [a,b] %}<td>{% for e in events %}{{ event(e) }}{% endfor %}</td>{% endfor %}</tr>
+{% else %}<tr><td colspan="3">No events recorded.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section id="bench"><h2>Hardware validation</h2>
+{% if validation %}
+<p>{{ validation.eligibility.classification }}</p>
+{% for channel,label in validation.findings|dictsort %}
+<p>{{ channel }} <span class="badge {{ 'pass' if label=='HW_CONFIRMED' else '' }}">{{ label }}</span></p>
+{% endfor %}
+{% if validation.confirmation_rate is not none %}<p>Confirmation rate {{ '%.1f%%'|format(validation.confirmation_rate*100) }}</p>{% endif %}
+{% else %}<span class="badge">No hardware evidence supplied</span>{% endif %}
+</section>
+<section id="replay"><h2>Replay this pair</h2>
+<p>Run with Renode on PATH. Update the bundle path if it moved.</p>
+<p>PowerShell</p><code class="cmd">observatory replay {{ powershell }}</code>
+<p>POSIX shell</p><code class="cmd">observatory replay {{ shell }}</code></section>
 <section><h2>Emulation limits</h2>
 {% for item in left.emulator_assumptions.receiver + left.emulator_assumptions.limitations %}
 <p>{{ item }}</p>

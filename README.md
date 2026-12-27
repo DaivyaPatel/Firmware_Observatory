@@ -45,6 +45,19 @@ differential reports offline without generating inputs. `hw-verify BUNDLE`
 checks serial eligibility. Add `--report FILE` to recompute verdicts from
 saved Pi captures. Hardware programming remains a separate Pi command.
 
+### Offline HTML reports
+
+```bash
+observatory report artifacts/case --output report.html
+```
+
+Supply a verified failure bundle and a new HTML path. Add `--queue
+TestingPriorityQueue.json` for static changes or `--hardware
+HardwareValidationResult.json` for saved Pi verdicts. The report checks
+queue provenance and recomputes hardware comparisons before rendering.
+Open the result offline. It contains trace details and local replay paths,
+so review it before sharing. Replay still requires the bundle and Renode.
+
 ## Local storage
 
 Use `observatory.storage.index.open_index(path)` as a context manager.

@@ -162,6 +162,22 @@ def compare_pair(
     )
 
 
+def verify_report(
+    report: Path, bundle: FailureBundle, left: ObservableTrace, right: ObservableTrace
+) -> ValidationReport:
+    """Recompute the verdicts before displaying saved hardware evidence."""
+    try:
+        saved = ValidationReport.model_validate_json(report.read_bytes())
+        if saved.captures is not None and classify(bundle).plan is None:
+            raise ValueError("unexpected serial captures for register-only schedule")
+        actual = compare_pair(bundle, left, right, saved.captures)
+        if saved != actual:
+            raise ValueError("saved hardware verdicts disagree with captures")
+    except (KeyError, TypeError) as exc:
+        raise ValueError("invalid hardware capture event") from exc
+    return actual
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
