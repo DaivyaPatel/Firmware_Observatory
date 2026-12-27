@@ -43,8 +43,8 @@ dev = [
 observatory = "observatory.cli:app"
 
 [tool.setuptools.packages.find]
-where = ["core"]
-include = ["observatory*"]
+where = ["core", "."]
+include = ["observatory*", "hw_controller", "hw_controller.*"]
 
 [tool.setuptools.package-data]
 "observatory.ghidra_bridge" = ["scripts/*.java", "scripts/*.py"]

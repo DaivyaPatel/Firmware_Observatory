@@ -156,6 +156,7 @@ def driver_behaviors(
     typer.echo(f"Wrote {len(report.behaviors)} behaviors to {destination}")
 
 
+@app.command("load")
 @app.command("inspect-bin")
 def inspect_bin(
     binary: Annotated[Path, typer.Argument(help="Raw firmware image.")],
@@ -365,6 +366,7 @@ def scenario_command(
     typer.echo(result.model_dump_json(indent=2))
 
 
+@app.command("analyze")
 @app.command("normalize-trace")
 def normalize_trace(log: Path) -> None:
     """Compress adjacent identical reads from a run-scenario JSON log."""
@@ -379,6 +381,7 @@ def normalize_trace(log: Path) -> None:
     typer.echo(result.model_dump_json(indent=2))
 
 
+@app.command("test")
 @app.command("check-invariants")
 def check_invariants(
     policy: Path,
@@ -419,6 +422,7 @@ def check_invariants(
         raise typer.Exit(code=1)
 
 
+@app.command("diff")
 @app.command("compare-traces")
 def compare_traces(policy: Path, left: Path, right: Path, output: Path | None = None) -> None:
     """Write a behavioral comparison of two normalized replay traces."""
@@ -448,6 +452,7 @@ def compare_traces(policy: Path, left: Path, right: Path, output: Path | None = 
     typer.echo(f"Wrote {len(result.differences)} differing channels to {destination}")
 
 
+@app.command("fuzz")
 @app.command("group-failures")
 def group_failure_reports(reports: list[Path]) -> None:
     """Group failures in saved DifferentialResult JSON files."""
@@ -499,4 +504,64 @@ def replay_bundle(bundle_path: Path, renode: str = "renode", timeout_s: float = 
         raise typer.Exit(code=2) from exc
     typer.echo(json.dumps({"reproduced": all(results.values()), "trace_matches": results}))
     if not all(results.values()):
+        raise typer.Exit(code=1)
+
+
+@app.command("hw-verify")
+def hardware_verify(bundle_path: Path, report: Path | None = None) -> None:
+    """Check serial eligibility or recheck a saved Pi report without device access."""
+    from hw_controller.rpi_agent.validation import ValidationReport, classify, compare_pair
+    from yaml import YAMLError
+
+    from observatory.emulation.bundle import verify
+
+    try:
+        bundle, left, right = verify(bundle_path.resolve())
+        if report is None:
+            typer.echo(classify(bundle).model_dump_json(indent=2))
+            return
+        saved = ValidationReport.model_validate_json(report.read_bytes())
+        if saved.captures is not None and classify(bundle).plan is None:
+            raise ValueError("unexpected serial captures for register-only schedule")
+        actual = compare_pair(bundle, left, right, saved.captures)
+        if saved != actual:
+            raise ValueError("saved hardware verdicts disagree with captures")
+    except (OSError, ValueError, RuntimeError, YAMLError, KeyError, TypeError) as exc:
+        typer.echo(f"Cannot verify hardware evidence: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(actual.model_dump_json(indent=2))
+
+
+@app.command("run-all")
+def run_all(
+    left: Path,
+    right: Path,
+    profile: Annotated[Path, typer.Option("--profile")],
+    scenario: Path = Path("emulation/scenarios/truncated_frame_timeout.yaml"),
+    policy: Path = Path("emulation/invariants/truncated_frame_timeout.yaml"),
+    store: Path = Path("."),
+    renode: str = "renode",
+    timeout_s: Annotated[float, typer.Option(min=0.1)] = 60,
+) -> None:
+    """Run a fixed regression on both images, compare observations and index results."""
+    import sqlite3
+
+    from yaml import YAMLError
+
+    from observatory.pipeline import run_pair
+
+    try:
+        result = run_pair(left, right, profile, scenario, policy, store, renode, timeout_s)
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        YAMLError,
+        sqlite3.Error,
+        UnsupportedTargetError,
+    ) as exc:
+        typer.echo(f"Cannot run regression: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(json.dumps(result, indent=2))
+    if not result["passed"]:
         raise typer.Exit(code=1)

@@ -17,6 +17,27 @@ Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside mi
 
 ---
 
+### Paired regression
+
+From the repository root with Renode on PATH, run
+
+```bash
+observatory run-all a.bin b.bin --profile profiles/stm32f407vg.yaml
+```
+
+The default Sensor Gateway timeout scenario and policy can be replaced
+together with `--scenario` and `--policy`. Each image runs in a fresh Renode
+process. The result points to normalized traces and a comparison report
+under `<store>/artifacts` alongside `runs.sqlite`. Pass `--store` to change the
+root. Exit codes are 0 for matching passes, 1 for differences or unmet
+checks, and 2 for execution errors.
+
+Use `load` for raw image inspection, `analyze` to normalize a recorded log,
+`diff` to compare traces and `test` to check a policy. `fuzz` groups existing
+differential reports offline without generating inputs. `hw-verify BUNDLE`
+checks serial eligibility. Add `--report FILE` to recompute verdicts from
+saved Pi captures. Hardware programming remains a separate Pi command.
+
 ## Local storage
 
 Use `observatory.storage.index.open_index(path)` as a context manager.

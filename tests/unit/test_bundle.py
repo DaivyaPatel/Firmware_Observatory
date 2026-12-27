@@ -262,3 +262,59 @@ def test_analyzer_pair_artifacts(inputs, monkeypatch):
     ):
         raise RuntimeError("playback failed")
     process.kill.assert_called()
+
+
+def test_regression_cli_indexes_pair_and_reviews_saved_evidence(inputs, monkeypatch):
+    import json
+    import sys
+
+    from typer.testing import CliRunner
+
+    from observatory import pipeline
+    from observatory.cli import app
+    from observatory.emulation.scenario import ExecutionLog
+    from observatory.storage.index import get_findings_for_run, list_runs, open_index
+
+    root, profile, left, right, log, _, _ = inputs
+    package(*inputs)
+    runner = CliRunner()
+    eligibility = runner.invoke(app, ["hw-verify", str(root)])
+    assert eligibility.exit_code == 0, eligibility.output
+    assert json.loads(eligibility.stdout)["classification"] == "INPUT_LEVEL_REPLAYABLE"
+    trace = ObservableTrace.model_validate_json(log.read_bytes())
+    record = ExecutionLog.model_validate_json(trace.model_dump_json(exclude={"schema_version"}))
+    monkeypatch.setattr(pipeline, "run_scenario", lambda *args, **kwargs: record)
+    policy = "emulation/invariants/oversized_length.yaml"
+    store = root.parent / "store"
+    args = [
+        "run-all",
+        str(left),
+        str(right),
+        "--profile",
+        str(profile),
+        "--renode",
+        sys.executable,
+        "--scenario",
+        "emulation/scenarios/oversized_length_frame.yaml",
+        "--policy",
+        policy,
+        "--store",
+        str(store),
+    ]
+    for _ in range(2):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1, result.output
+        saved = json.loads(result.stdout)
+        assert saved["run_id"] == 1 and not saved["passed"]
+    with open_index(store / "artifacts" / "runs.sqlite") as db:
+        assert len(list_runs(db)) == 1
+        assert get_findings_for_run(db, store, 1) == [
+            json.loads(Path(saved["report"]).read_bytes())
+        ]
+    summary = runner.invoke(app, ["fuzz", saved["report"]])
+    assert summary.exit_code == 0 and json.loads(summary.stdout)["reports_checked"] == 1
+    check = runner.invoke(app, ["test", policy, *saved["traces"]])
+    assert check.exit_code == 1 and "outcomes" in json.loads(check.stdout)["left"]
+    record.binary_sha256 = "0" * 64
+    invalid = runner.invoke(app, args)
+    assert invalid.exit_code == 2 and "provenance mismatch" in invalid.stderr
