@@ -660,3 +660,20 @@ def run_all(
     _emit(json.dumps(result, indent=2), json_output)
     if not result["passed"]:
         raise typer.Exit(code=1)
+
+
+@app.command("report")
+def report_command(
+    bundle_path: Path, output: Path = Path("report.html"), json_output: JsonOutput = False
+) -> None:
+    """Write a self-contained HTML report from a verified failure bundle."""
+    from yaml import YAMLError
+
+    from observatory.reporting.html import write_report
+
+    try:
+        write_report(bundle_path, output)
+    except (OSError, ValueError, RuntimeError, YAMLError, UnsupportedTargetError) as exc:
+        typer.echo(f"Cannot generate report: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    _written(output, json_output, f"Wrote {output}")

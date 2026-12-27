@@ -375,3 +375,31 @@ def test_rich_terminal_and_json_override(inputs, monkeypatch):
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout) == {"output": str(destination), "differences": 0}
     assert destination.is_file()
+
+
+def test_offline_html_report(inputs):
+    import json
+
+    from typer.testing import CliRunner
+
+    from observatory.cli import app
+
+    inputs = list(inputs)
+    inputs[0] = inputs[0].with_name("A & B")
+    package(*inputs)
+    destination = inputs[0].parent / "output" / "report.html"
+    args = ["report", str(inputs[0]), "--output", str(destination), "--json"]
+    runner = CliRunner()
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"output": str(destination)}
+    page = destination.read_text(encoding="utf-8")
+    assert "A &amp; B" in page and "Behavioral checks" in page
+    assert "default-src 'none'" in page and "<style>" in page
+    assert "src=" not in page and "<link " not in page
+    assert runner.invoke(app, args).exit_code == 2
+    assert destination.read_text(encoding="utf-8") == page
+    (inputs[0] / "left.bin").write_bytes(b"damaged")
+    other = destination.with_name("other.html")
+    assert runner.invoke(app, [*args[:3], str(other)]).exit_code == 2
+    assert not other.exists()
