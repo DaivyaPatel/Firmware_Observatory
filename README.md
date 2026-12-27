@@ -17,6 +17,13 @@ Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside mi
 
 ---
 
+### Command output
+
+Use `--json` after any subcommand for machine-readable results. Interactive
+commands show Rich tables. Redirected output retains the existing JSON or
+file-write message by default. File writers return paths and available counts
+with `--json`. Diagnostics go to stderr.
+
 ### Paired regression
 
 From the repository root with Renode on PATH, run

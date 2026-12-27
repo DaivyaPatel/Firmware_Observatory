@@ -11,6 +11,7 @@ from xml.etree.ElementTree import ParseError
 import typer
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from observatory import __version__
 from observatory.diff.context import HardwareFeatures, hardware_features
@@ -27,6 +28,41 @@ app = typer.Typer(
     help="Binary-level hardware behavior recovery and regression testing for embedded firmware.",
     no_args_is_help=True,
 )
+
+
+JsonOutput = Annotated[bool, typer.Option("--json", help="Write machine-readable JSON.")]
+
+
+def _emit(payload: str, json_output: bool, message: str | None = None) -> None:
+    """Preserve existing pipe formats and summarize large documents on terminals."""
+    console = Console()
+    if json_output or not console.is_terminal:
+        typer.echo(payload if json_output or message is None else message)
+        return
+    table = Table(title="Firmware Observatory")
+    table.add_column("Field", style="bold")
+    table.add_column("Result", overflow="fold")
+    for key, value in json.loads(payload).items():
+        if isinstance(value, list):
+            display = f"{len(value)} items"
+            if len(value) <= 4 and all(isinstance(v, str) for v in value):
+                display = "\n".join(value) or "0 items"
+        elif isinstance(value, dict) and "outcomes" in value:
+            display = "\n".join(
+                f"{name}  {entry['status']}" for name, entry in value["outcomes"].items()
+            )
+        elif isinstance(value, dict):
+            display = json.dumps(value, ensure_ascii=False)
+            if len(display) > 250:
+                display = f"{len(value)} fields (use --json for details)"
+        else:
+            display = str(value)
+        table.add_row(Text(key), Text(display))
+    console.print(table)
+
+
+def _written(destination: Path, json_output: bool, message: str, **counts: int) -> None:
+    _emit(json.dumps({"output": str(destination), **counts}), json_output, message)
 
 
 def _version_callback(value: bool) -> None:
@@ -107,6 +143,7 @@ def hardware(
     pcode: Annotated[Path, typer.Argument(help="ProgramPcode.json from headless analysis.")],
     profile_path: Annotated[Path, typer.Option("--profile", help="Target profile YAML.")],
     output: Annotated[Path | None, typer.Option("--output", help="Destination JSON file.")] = None,
+    json_output: JsonOutput = False,
 ) -> None:
     """Write HardwareInteractions.json beside a version 1.6 P-Code export."""
     destination = output or pcode.with_name("HardwareInteractions.json")
@@ -115,7 +152,12 @@ def hardware(
     except (OSError, ValueError, ParseError) as exc:
         typer.echo(f"Cannot export hardware interactions: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(f"Wrote {len(result.records)} records to {destination}")
+    _written(
+        destination,
+        json_output,
+        f"Wrote {len(result.records)} records to {destination}",
+        records=len(result.records),
+    )
 
 
 @app.command("driver-behaviors")
@@ -125,6 +167,7 @@ def driver_behaviors(
     hardware_json: Path,
     profile_path: Annotated[Path, typer.Option("--profile")],
     load_addr: str | None = None,
+    json_output: JsonOutput = False,
 ) -> None:
     """Write DriverBehaviors.json beside the hardware interactions."""
     destination = hardware_json.with_name("DriverBehaviors.json")
@@ -153,7 +196,12 @@ def driver_behaviors(
     except (OSError, ValueError, ParseError, UnsupportedTargetError) as exc:
         typer.echo(f"Cannot reconstruct drivers: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(f"Wrote {len(report.behaviors)} behaviors to {destination}")
+    _written(
+        destination,
+        json_output,
+        f"Wrote {len(report.behaviors)} behaviors to {destination}",
+        behaviors=len(report.behaviors),
+    )
 
 
 @app.command("load")
@@ -164,6 +212,7 @@ def inspect_bin(
     load_addr: Annotated[
         str | None, typer.Option("--load-addr", help="Flash load address, such as 0x08004000.")
     ] = None,
+    json_output: JsonOutput = False,
 ) -> None:
     """Report raw image placement and provenance as JSON."""
     try:
@@ -177,11 +226,12 @@ def inspect_bin(
         raise typer.Exit(code=1) from exc
 
     segment = image.segments[0]
-    typer.echo(
+    _emit(
         json.dumps(
             {**image.provenance.model_dump(), "load_address": segment.physical_address},
             indent=2,
-        )
+        ),
+        json_output,
     )
 
 
@@ -206,6 +256,7 @@ def compare_functions(
     no_hw_context: bool = False,
     left_hardware: Path | None = None,
     right_hardware: Path | None = None,
+    json_output: JsonOutput = False,
 ) -> None:
     """Compare raw Thumb images and their ProgramCFG exports, emitting JSON."""
     from dataclasses import asdict
@@ -232,7 +283,7 @@ def compare_functions(
     except (ValueError, OSError) as exc:
         typer.echo(f"Cannot match functions: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(
+    _emit(
         json.dumps(
             dict(
                 schema_version="1.0",
@@ -245,7 +296,8 @@ def compare_functions(
                 **asdict(result),
             ),
             indent=2,
-        )
+        ),
+        json_output,
     )
 
 
@@ -257,6 +309,7 @@ def testing_queue(
     left_reports: Path | None = None,
     right_reports: Path | None = None,
     output: Path | None = None,
+    json_output: JsonOutput = False,
 ) -> None:
     """Suggest regression checks for confirmed matches using the two builds' reports."""
     from observatory.diff.queue import export_queue
@@ -274,7 +327,12 @@ def testing_queue(
     except (OSError, ValueError) as exc:
         typer.echo(f"Cannot create testing queue: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(f"Wrote {len(queue.items)} regression checks to {destination}")
+    _written(
+        destination,
+        json_output,
+        f"Wrote {len(queue.items)} regression checks to {destination}",
+        checks=len(queue.items),
+    )
 
 
 @app.command("static-diff")
@@ -285,6 +343,7 @@ def static_diff(
     left_reports: Path | None = None,
     right_reports: Path | None = None,
     output: Path | None = None,
+    json_output: JsonOutput = False,
 ) -> None:
     """Export static changes and supporting instructions for confirmed function pairs."""
     from observatory.diff.static import export_static_diff
@@ -302,7 +361,12 @@ def static_diff(
     except (OSError, ValueError) as exc:
         typer.echo(f"Cannot create static diff: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(f"Wrote {len(report.changes)} static changes to {destination}")
+    _written(
+        destination,
+        json_output,
+        f"Wrote {len(report.changes)} static changes to {destination}",
+        changes=len(report.changes),
+    )
 
 
 @app.command("renode-boot")
@@ -312,6 +376,7 @@ def renode_boot(
     output: Path | None = None,
     quantum_us: Annotated[int, typer.Option(help="Virtual-time quantum in microseconds.")] = 100,
     seed: Annotated[int, typer.Option(help="Renode random seed.")] = 1,
+    json_output: JsonOutput = False,
 ) -> None:
     """Generate a paused Renode boot script from the Cortex-M reset vectors."""
     from yaml import YAMLError
@@ -334,7 +399,11 @@ def renode_boot(
     except (ValueError, OSError, UnsupportedTargetError, YAMLError) as exc:
         typer.echo(f"Cannot generate boot script: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(f"Wrote {destination}")
+    _written(
+        destination,
+        json_output,
+        f"Wrote {destination}",
+    )
 
 
 @app.command("run-scenario")
@@ -345,6 +414,7 @@ def scenario_command(
     renode: str = "renode",
     timeout_s: float = 60,
     measure_wall_clock: bool = False,
+    json_output: JsonOutput = False,
 ) -> None:
     """Run a YAML timeline and print a deterministic JSON execution log."""
     from yaml import YAMLError
@@ -363,12 +433,12 @@ def scenario_command(
     except (ValueError, OSError, RuntimeError, YAMLError) as exc:
         typer.echo(f"Scenario failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(result.model_dump_json(indent=2))
+    _emit(result.model_dump_json(indent=2), json_output)
 
 
 @app.command("analyze")
 @app.command("normalize-trace")
-def normalize_trace(log: Path) -> None:
+def normalize_trace(log: Path, json_output: JsonOutput = False) -> None:
     """Compress adjacent identical reads from a run-scenario JSON log."""
     from observatory.emulation.normalize import TraceNormalizer
     from observatory.emulation.scenario import ExecutionLog
@@ -378,7 +448,7 @@ def normalize_trace(log: Path) -> None:
     except (OSError, ValueError) as exc:
         typer.echo(f"Cannot normalize trace: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(result.model_dump_json(indent=2))
+    _emit(result.model_dump_json(indent=2), json_output)
 
 
 @app.command("test")
@@ -390,6 +460,7 @@ def check_invariants(
     summary: Annotated[
         bool, typer.Option("--summary", help="List failures and coverage gaps on stderr.")
     ] = False,
+    json_output: JsonOutput = False,
 ) -> None:
     """Check two normalized traces independently against a YAML policy."""
     from yaml import YAMLError
@@ -406,7 +477,7 @@ def check_invariants(
     except (OSError, ValueError, YAMLError) as exc:
         typer.echo(f"Cannot check invariants: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(report.model_dump_json(indent=2))
+    _emit(report.model_dump_json(indent=2), json_output)
     issues = sorted(
         (outcome.status, side, name)
         for side, checks in (("left", report.left), ("right", report.right))
@@ -424,7 +495,13 @@ def check_invariants(
 
 @app.command("diff")
 @app.command("compare-traces")
-def compare_traces(policy: Path, left: Path, right: Path, output: Path | None = None) -> None:
+def compare_traces(
+    policy: Path,
+    left: Path,
+    right: Path,
+    output: Path | None = None,
+    json_output: JsonOutput = False,
+) -> None:
     """Write a behavioral comparison of two normalized replay traces."""
     from yaml import YAMLError
 
@@ -449,12 +526,17 @@ def compare_traces(policy: Path, left: Path, right: Path, output: Path | None = 
     except (OSError, ValueError, YAMLError) as exc:
         typer.echo(f"Cannot compare traces: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(f"Wrote {len(result.differences)} differing channels to {destination}")
+    _written(
+        destination,
+        json_output,
+        f"Wrote {len(result.differences)} differing channels to {destination}",
+        differences=len(result.differences),
+    )
 
 
 @app.command("fuzz")
 @app.command("group-failures")
-def group_failure_reports(reports: list[Path]) -> None:
+def group_failure_reports(reports: list[Path], json_output: JsonOutput = False) -> None:
     """Group failures in saved DifferentialResult JSON files."""
     from observatory.emulation.failures import group_failures
 
@@ -463,7 +545,7 @@ def group_failure_reports(reports: list[Path]) -> None:
     except (OSError, ValueError) as exc:
         typer.echo(f"Cannot group failures: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(summary.model_dump_json(indent=2))
+    _emit(summary.model_dump_json(indent=2), json_output)
 
 
 @app.command("bundle-failure")
@@ -475,6 +557,7 @@ def bundle_failure(
     right: Path,
     left_trace: Path,
     right_trace: Path,
+    json_output: JsonOutput = False,
 ) -> None:
     """Package a failing pair of normalized traces and their replay inputs."""
     from yaml import YAMLError
@@ -487,11 +570,20 @@ def bundle_failure(
     except (ValueError, OSError, YAMLError) as exc:
         typer.echo(f"Cannot package failure: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(f"Wrote {destination}")
+    _written(
+        destination,
+        json_output,
+        f"Wrote {destination}",
+    )
 
 
 @app.command("replay")
-def replay_bundle(bundle_path: Path, renode: str = "renode", timeout_s: float = 60) -> None:
+def replay_bundle(
+    bundle_path: Path,
+    renode: str = "renode",
+    timeout_s: float = 60,
+    json_output: JsonOutput = False,
+) -> None:
     """Verify a local regression bundle and replay each recorded image."""
     from yaml import YAMLError
 
@@ -502,13 +594,15 @@ def replay_bundle(bundle_path: Path, renode: str = "renode", timeout_s: float = 
     except (ValueError, OSError, RuntimeError, YAMLError) as exc:
         typer.echo(f"Cannot replay bundle: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(json.dumps({"reproduced": all(results.values()), "trace_matches": results}))
+    _emit(json.dumps({"reproduced": all(results.values()), "trace_matches": results}), json_output)
     if not all(results.values()):
         raise typer.Exit(code=1)
 
 
 @app.command("hw-verify")
-def hardware_verify(bundle_path: Path, report: Path | None = None) -> None:
+def hardware_verify(
+    bundle_path: Path, report: Path | None = None, json_output: JsonOutput = False
+) -> None:
     """Check serial eligibility or recheck a saved Pi report without device access."""
     from hw_controller.rpi_agent.validation import ValidationReport, classify, compare_pair
     from yaml import YAMLError
@@ -518,7 +612,7 @@ def hardware_verify(bundle_path: Path, report: Path | None = None) -> None:
     try:
         bundle, left, right = verify(bundle_path.resolve())
         if report is None:
-            typer.echo(classify(bundle).model_dump_json(indent=2))
+            _emit(classify(bundle).model_dump_json(indent=2), json_output)
             return
         saved = ValidationReport.model_validate_json(report.read_bytes())
         if saved.captures is not None and classify(bundle).plan is None:
@@ -529,7 +623,7 @@ def hardware_verify(bundle_path: Path, report: Path | None = None) -> None:
     except (OSError, ValueError, RuntimeError, YAMLError, KeyError, TypeError) as exc:
         typer.echo(f"Cannot verify hardware evidence: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(actual.model_dump_json(indent=2))
+    _emit(actual.model_dump_json(indent=2), json_output)
 
 
 @app.command("run-all")
@@ -542,6 +636,7 @@ def run_all(
     store: Path = Path("."),
     renode: str = "renode",
     timeout_s: Annotated[float, typer.Option(min=0.1)] = 60,
+    json_output: JsonOutput = False,
 ) -> None:
     """Run a fixed regression on both images, compare observations and index results."""
     import sqlite3
@@ -562,6 +657,6 @@ def run_all(
     ) as exc:
         typer.echo(f"Cannot run regression: {exc}", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(json.dumps(result, indent=2))
+    _emit(json.dumps(result, indent=2), json_output)
     if not result["passed"]:
         raise typer.Exit(code=1)

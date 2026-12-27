@@ -318,3 +318,60 @@ def test_regression_cli_indexes_pair_and_reviews_saved_evidence(inputs, monkeypa
     record.binary_sha256 = "0" * 64
     invalid = runner.invoke(app, args)
     assert invalid.exit_code == 2 and "provenance mismatch" in invalid.stderr
+
+
+def test_every_cli_command_exposes_json():
+    from typer.main import get_command
+
+    from observatory.cli import app
+
+    commands = get_command(app).commands
+    assert {
+        "load",
+        "analyze",
+        "diff",
+        "test",
+        "fuzz",
+        "hw-verify",
+        "run-all",
+        "replay",
+    } <= commands.keys()
+    for name, command in commands.items():
+        assert any("--json" in param.opts for param in command.params), name
+
+
+def test_rich_terminal_and_json_override(inputs, monkeypatch):
+    import json
+
+    from rich.console import Console
+    from typer.testing import CliRunner
+
+    from observatory import cli
+
+    monkeypatch.setattr(
+        cli, "Console", lambda: Console(force_terminal=True, width=120, color_system=None)
+    )
+    runner = CliRunner()
+    args = ["load", str(inputs[2]), "--profile", str(inputs[1])]
+    table = runner.invoke(cli.app, args)
+    assert table.exit_code == 0, table.output
+    assert "Firmware Observatory" in table.stdout and "load_address" in table.stdout
+    raw = runner.invoke(cli.app, [*args, "--json"])
+    assert raw.exit_code == 0, raw.output
+    assert json.loads(raw.stdout)["binary_sha256"] == digest(inputs[2])
+    destination = inputs[0].parent / "comparison.json"
+    result = runner.invoke(
+        cli.app,
+        [
+            "diff",
+            "emulation/invariants/oversized_length.yaml",
+            str(inputs[4]),
+            str(inputs[5]),
+            "--output",
+            str(destination),
+            "--json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {"output": str(destination), "differences": 0}
+    assert destination.is_file()
