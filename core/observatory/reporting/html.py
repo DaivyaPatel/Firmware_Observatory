@@ -12,7 +12,7 @@ def write_report(bundle_path: Path, output: Path) -> None:
     if output.suffix.lower() != ".html":
         raise ValueError("choose an .html destination")
     bundle, left, right = verify(bundle_path.resolve())
-    template = files("observatory.reporting").joinpath("report.html").read_text(encoding="utf-8")
+    template = files("observatory.reporting").joinpath("report.html.j2").read_text(encoding="utf-8")
     page = (
         Environment(autoescape=True, undefined=StrictUndefined)
         .from_string(template)

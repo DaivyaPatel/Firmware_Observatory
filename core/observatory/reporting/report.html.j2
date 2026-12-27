@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ name }} | Firmware Observatory</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f6;color:#142c40;font:16px/1.55 system-ui,sans-serif}
+main{width:min(1160px,94%);margin:32px auto}
+header,section{border-radius:12px;padding:clamp(16px,3vw,32px);margin-bottom:20px}
+header{background:#102c40;color:white;border-top:5px solid #48d3bf}
+small,th{font-size:.78rem;letter-spacing:.08em;text-transform:uppercase}
+small{color:#78ecdb;font-weight:700}
+h1{font-size:clamp(1.7rem,4vw,2.6rem);margin:.35em 0;line-height:1.2}
+h2{font-size:1.2rem;margin:0 0 16px}
+section{background:white;border:1px solid #dce4e9}
+p{margin:.5em 0;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.stat{background:#203f55;padding:12px 18px;border-radius:8px}
+.stat b{display:block;font-size:1.7rem}
+.scroll{overflow:auto;max-height:32rem}
+table{width:100%;border-collapse:collapse;text-align:left}
+th,td{padding:10px 12px;border-bottom:1px solid #dce4e9;vertical-align:top}
+th{background:#eef3f6;position:sticky;top:0}
+code{font: .9rem/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.badge{display:inline-block;font-weight:650;font-size:.82rem;padding:2px 10px;border-radius:6px;background:#fff0ce;color:#704700}
+.pass{color:#07584e;background:#d3f7ed}
+.fail{color:#912d26;background:#ffe6e2}
+a{color:#006861;text-underline-offset:3px}
+:target{outline:2px solid #138678;outline-offset:-2px}
+@media print{.scroll{max-height:none;overflow:visible}section{padding:4px}tr{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header>
+<small>Firmware Observatory / Regression evidence</small>
+<h1>Firmware comparison</h1>
+<p>{{ name }}</p>
+<div class="grid">
+<div class="stat">Failure signatures<b>{{ failures }}</b></div>
+<div class="stat">Differing channels<b>{{ result.differences|length }}</b></div>
+<div class="stat">Virtual duration<b>{{ left.samples[-1].time_ns / 1000000 }} ms</b></div>
+</div>
+</header>
+<section><h2>Behavioral checks</h2>
+<div class="scroll"><table>
+<thead><tr><th>Invariant</th><th>Firmware A</th><th>Firmware B</th></tr></thead>
+<tbody>
+{% for key in result.invariants.left.outcomes %}
+<tr><td>{{ key|replace('_',' ') }}</td>
+{% for side in [result.invariants.left,result.invariants.right] %}
+{% set outcome = side.outcomes[key] %}
+<td><span class="badge {{ outcome.status }}">{{ outcome.status }}</span>
+{% if outcome.evidence_ns is not none %}{{ outcome.evidence_ns }} ns{% endif %}</td>
+{% endfor %}</tr>
+{% endfor %}
+</tbody></table></div></section>
+<section><h2>Emulation limits</h2>
+{% for item in left.emulator_assumptions.receiver + left.emulator_assumptions.limitations %}
+<p>{{ item }}</p>
+{% endfor %}</section>
+</main></body></html>
