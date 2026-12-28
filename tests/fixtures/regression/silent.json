@@ -1,0 +1,98 @@
+{
+  "emulator_assumptions": {
+    "usart2_model": "stock",
+    "source_sha256": null,
+    "receiver": [
+      "Renode 1.17.1 STM32_UART queues unread bytes."
+    ],
+    "limitations": [
+      "Byte input supplies no stop-bit waveform or framing error.",
+      "Timer and watchdog behavior depends on the platform and stock Renode models.",
+      "ORE stays clear. FE and EIE are tags in the audited model."
+    ]
+  },
+  "binary_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "profile_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "cpu_mips": 100,
+  "scenario": {
+    "schema_version": "1.0",
+    "setup": {
+      "usart2_model": "stock",
+      "seed": 1,
+      "quantum_us": 100
+    },
+    "max_virtual_ms": 108,
+    "max_instructions": 10800000,
+    "timeline": [
+      {
+        "action": "delay_ms",
+        "duration": 1
+      },
+      {
+        "action": "send_bytes",
+        "uart": "usart2",
+        "data": [
+          170,
+          4,
+          1,
+          16
+        ]
+      },
+      {
+        "action": "delay_ms",
+        "duration": 105
+      },
+      {
+        "action": "send_bytes",
+        "uart": "usart2",
+        "data": [
+          170,
+          0,
+          1,
+          7
+        ]
+      },
+      {
+        "action": "delay_ms",
+        "duration": 2
+      }
+    ]
+  },
+  "captured_irqs": [
+    38
+  ],
+  "samples": [
+    {
+      "time_ns": 0,
+      "instructions": 0,
+      "pc": 0
+    },
+    {
+      "time_ns": 1000000,
+      "instructions": 0,
+      "pc": 0
+    },
+    {
+      "time_ns": 1000000,
+      "instructions": 0,
+      "pc": 0
+    },
+    {
+      "time_ns": 106000000,
+      "instructions": 0,
+      "pc": 0
+    },
+    {
+      "time_ns": 106000000,
+      "instructions": 0,
+      "pc": 0
+    },
+    {
+      "time_ns": 108000000,
+      "instructions": 0,
+      "pc": 0
+    }
+  ],
+  "schema_version": "1.2",
+  "events": []
+}
