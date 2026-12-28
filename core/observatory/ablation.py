@@ -1,8 +1,9 @@
 """Paired hardware-context evaluation using saved Sensor Gateway exports."""
 
+import argparse
 import json
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from itertools import combinations
 from pathlib import Path
@@ -77,6 +78,7 @@ class Trial:
     ambiguous: int
     entries: int
     ranked: list[str | None]
+    hardware_change: bool
 
 
 def trial(a: Build, b: Build, enabled: bool) -> Trial:
@@ -109,6 +111,7 @@ def trial(a: Build, b: Build, enabled: bool) -> Trial:
         len(result.ambiguous),
         len(a.functions) + len(b.functions),
         ranked,
+        bool(findings),
     )
 
 
@@ -117,3 +120,85 @@ def matrix(root: Path) -> list[Trial]:
     if len(builds) < 2:
         raise ValueError("at least two builds required")
     return [trial(a, b, enabled) for a, b in combinations(builds, 2) for enabled in (False, True)]
+
+
+def summarize(trials: list[Trial], labels: dict[str, list[str]]) -> dict[str, object]:
+    def rate(n: float, d: int) -> float | None:
+        return n / d if d else None
+
+    def pairs(version: str) -> list[Trial]:
+        return [
+            t for t in trials if t.left.startswith("v1.0/") and t.right.startswith(version + "/")
+        ]
+
+    changes = {}
+    for version in ("v1.1", "v1.2", "v1.3"):
+        targets = labels.get(version, [])
+        group = pairs(version)
+        ranks = (
+            [
+                next((i for i, name in enumerate(t.ranked, 1) if name in targets), None)
+                for t in group
+            ]
+            if targets
+            else []
+        )
+        hits = [r for r in ranks if r is not None]
+        changes[version] = {
+            "pairs": len(group),
+            "targets": targets,
+            "scored": len(ranks),
+            "mrr": rate(sum(1 / r for r in hits), len(ranks)),
+            **{f"top_{k}": rate(sum(r <= k for r in hits), len(ranks)) for k in (1, 3, 5)},
+        }
+    controls = pairs("v1.5")
+    correct = sum(t.correct for t in trials)
+    return {
+        "pairs": len(trials),
+        "precision": rate(correct, correct + sum(t.incorrect for t in trials)),
+        "recall": rate(correct, sum(t.comparable for t in trials)),
+        "unscored_matches": sum(t.unscored for t in trials),
+        "ambiguity_rate": rate(sum(t.ambiguous for t in trials), sum(t.entries for t in trials)),
+        "changes": changes,
+        "control_pairs": len(controls),
+        "v1.5_false_positive_rate": rate(sum(t.hardware_change for t in controls), len(controls)),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--labels", type=Path, help="JSON mapping versions to changed function names"
+    )
+    args = parser.parse_args()
+    try:
+        labels = {"v1.1": ["protocol_feed", "protocol_reset"]}
+        if args.labels:
+            labels = json.loads(args.labels.read_bytes())
+            if not isinstance(labels, dict) or any(
+                key not in ("v1.1", "v1.2", "v1.3")
+                or not isinstance(names, list)
+                or not names
+                or any(not isinstance(n, str) or not n.strip() for n in names)
+                for key, names in labels.items()
+            ):
+                raise ValueError("invalid change labels")
+        trials = matrix(args.root)
+        output = {
+            "structural": summarize(trials[::2], labels),
+            "hardware": summarize(trials[1::2], labels),
+            "changed_rankings": sum(
+                a.ranked != b.ranked for a, b in zip(trials[::2], trials[1::2], strict=True)
+            ),
+            "trials": [asdict(t) for t in trials],
+        }
+        with args.output.open("x", encoding="utf-8", newline="\n") as stream:
+            print(json.dumps(output, indent=2), file=stream)
+    except (OSError, ValueError, KeyError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

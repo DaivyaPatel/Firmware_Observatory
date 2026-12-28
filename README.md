@@ -604,3 +604,18 @@ The CSV and Markdown tables score unique EXACT sites. RMW stores count as
 writes. Unresolved pointer reads and writes explain misses only at matching
 reference PCs and directions. Other misses lack this evidence. Undefined
 ratios display NA. Provisional labels can omit sites and bias the scores.
+
+### Function matching ablation
+
+Run `python -m observatory.ablation corpus/sensor_gateway/build/llvm results.json`
+with a new output path. Every pair of exported builds runs twice. Only the
+matcher receives optional hardware context. Both modes use the same direct
+hardware change classifier and structural fallback. Unique ELF names score
+confirmed matches after ranking. Ambiguity counts entries on both sides.
+
+The default v1.1 labels cover the bounded instrumentation change in
+`protocol_feed` and `protocol_reset`. Supply `--labels changes.json` to replace
+them with reviewed version-to-function-list mappings. MRR and top-k use
+the first correctly matched changed function per baseline comparison.
+Missing or inlined targets score zero. Missing labels or builds yield null.
+The v1.5 false-positive rate counts baseline pairs with any hardware change.
