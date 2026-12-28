@@ -44,3 +44,29 @@ def test_matrix_checks_each_binary(matrix):
     path.write_text(json.dumps(labels))
     with pytest.raises(ValueError, match="expected"):
         evaluate(root, path)
+
+
+def test_miss_attribution_and_scores():
+    from observatory.mmio_eval import Comparison, metrics
+
+    result = Comparison(
+        {(1, 2, "READ")},
+        {(2, 4, "WRITE")},
+        {(2, 3, "WRITE"), (5, 6, "READ")},
+        {(5, "READ"), (2, "READ"), (99, "WRITE")},
+    )
+    row = metrics("O2", result)
+    assert (row["Precision"], row["Recall"], row["F1"]) == ("0.500000", "0.333333", "0.400000")
+    assert (row["Unresolved read"], row["Unresolved write"], row["Other miss"]) == (1, 0, 1)
+
+
+def test_reproducible_tables(matrix):
+    from observatory.mmio_eval import benchmark
+
+    root, path, _ = matrix
+    benchmark(root, path, root)
+    outputs = [root / "mmio.csv", root / "mmio.md"]
+    first = [p.read_bytes() for p in outputs]
+    assert b"NA,0.000000,0.000000" in first[0]
+    benchmark(root, path, root)
+    assert first == [p.read_bytes() for p in outputs]

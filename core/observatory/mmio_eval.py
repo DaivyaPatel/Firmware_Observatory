@@ -1,5 +1,7 @@
 """Offline comparison of saved access records with evaluator-held labels."""
 
+import argparse
+import csv
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -15,6 +17,7 @@ Site = tuple[Address, Address, Literal["READ", "WRITE"]]
 
 class Reference(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
+    reviewed: bool = False
     binary_sha256: Digest
     sites: list[Site] = Field(min_length=1)
 
@@ -25,6 +28,7 @@ class Comparison:
     extra: set[Site]
     missed: set[Site]
     unresolved: set[tuple[int, str]]
+    reviewed: bool = False
 
 
 def compare(reference: Reference, report: HardwareInteractions) -> Comparison:
@@ -42,7 +46,13 @@ def compare(reference: Reference, report: HardwareInteractions) -> Comparison:
             unresolved.add((record.instruction, direction))
         elif record.confidence == "EXACT":
             predicted.add((record.instruction, record.address, direction))
-    return Comparison(expected & predicted, predicted - expected, expected - predicted, unresolved)
+    return Comparison(
+        expected & predicted,
+        predicted - expected,
+        expected - predicted,
+        unresolved,
+        reference.reviewed,
+    )
 
 
 def evaluate(root: Path, truth: Path) -> dict[str, Comparison]:
@@ -60,3 +70,64 @@ def evaluate(root: Path, truth: Path) -> dict[str, Comparison]:
     if len(context) != 1:
         raise ValueError("inconsistent profile or SVD across builds")
     return results
+
+
+def metrics(level: str, result: Comparison) -> dict[str, int | str]:
+    tp, fp, fn = len(result.hits), len(result.extra), len(result.missed)
+
+    def ratio(num: int, den: int) -> str:
+        return f"{num / den:.6f}" if den else "NA"
+
+    unresolved = [
+        direction for pc, _, direction in result.missed if (pc, direction) in result.unresolved
+    ]
+    return {
+        "Build": level,
+        "Reference": "reviewed" if result.reviewed else "provisional",
+        "TP": tp,
+        "FP": fp,
+        "FN": fn,
+        "Precision": ratio(tp, tp + fp),
+        "Recall": ratio(tp, tp + fn),
+        "F1": ratio(2 * tp, 2 * tp + fp + fn),
+        "Unresolved read": unresolved.count("READ"),
+        "Unresolved write": unresolved.count("WRITE"),
+        "Other miss": fn - len(unresolved),
+    }
+
+
+def benchmark(root: Path, truth: Path, output: Path) -> None:
+    rows = [metrics(level, result) for level, result in evaluate(root, truth).items()]
+    columns = list(rows[0])
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / "mmio.csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    lines = ["# Direct MMIO recovery", "", " | ".join(columns), " | ".join(["---"] * len(columns))]
+    lines.extend(" | ".join(map(str, row.values())) for row in rows)
+    lines.extend(
+        [
+            "",
+            "Unresolved counts include only missed reference sites with an unknown pointer "
+            "at the same instruction and direction.",
+            "",
+        ]
+    )
+    (output / "mmio.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("truth", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    try:
+        benchmark(args.root, args.truth, args.output)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

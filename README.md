@@ -590,3 +590,17 @@ For local runs set `GATEWAY_RELEASE_DIR` to the extracted directory and run
 `python -m pytest tests/integration/test_pair_pipeline.py`.
 Both candidates must match the baseline and pass the fixed timeout recovery
 policy twice. The suite checks trace identity, report consistency and SQLite reuse.
+
+### Direct MMIO evaluation
+
+Run `python -m observatory.mmio_eval BUILD_ROOT ground_truth.json OUTPUT`.
+The evaluator reads `HardwareInteractions.json` from O0, O2, Os and lto
+subdirectories. Keep the labels separate from analysis. Each corresponding
+JSON key holds `binary_sha256`, optional `reviewed` (default false) and
+`sites` containing unique integer PC, integer register address and READ
+or WRITE triples. Mark reviewed only after independent verification.
+
+The CSV and Markdown tables score unique EXACT sites. RMW stores count as
+writes. Unresolved pointer reads and writes explain misses only at matching
+reference PCs and directions. Other misses lack this evidence. Undefined
+ratios display NA. Provisional labels can omit sites and bias the scores.
