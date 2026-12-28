@@ -82,3 +82,30 @@ def test_capture_uses_absolute_deadlines_and_kernel_edge_times(monkeypatch):
     lines.read_edge_events.return_value[0].global_seqno = 3
     with pytest.raises(OSError, match="overflow"):
         controller.play(plan, uart, lines, poller)
+
+
+def test_bench_requests_only_documented_status_input_and_uart(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from hw_controller.rpi_agent import controller
+
+    serial, gpio = MagicMock(), MagicMock()
+    monkeypatch.setattr(controller, "import_module", {"serial": serial, "gpiod": gpio}.__getitem__)
+    plan = controller.Plan(profile_sha256="a" * 64, seed=1, duration_ns=1000000, bursts=[])
+    prepare = MagicMock(side_effect=RuntimeError("stop before playback"))
+    with pytest.raises(RuntimeError, match="stop before playback"):
+        controller.run_hardware(plan, before_play=prepare)
+    serial.Serial.assert_called_once_with(
+        "/dev/serial0", 115200, timeout=0, write_timeout=0, exclusive=True
+    )
+    gpio.LineSettings.assert_called_once_with(
+        direction=gpio.line.Direction.INPUT,
+        edge_detection=gpio.line.Edge.BOTH,
+        event_clock=gpio.line.Clock.MONOTONIC,
+    )
+    gpio.request_lines.assert_called_once_with(
+        "/dev/gpiochip0", consumer="observatory", config={27: gpio.LineSettings.return_value}
+    )
+    gpio.request_lines.return_value.__exit__.assert_called_once()
+    serial.Serial.return_value.__exit__.assert_called_once()
+    serial.Serial.return_value.__enter__.return_value.write.assert_not_called()
