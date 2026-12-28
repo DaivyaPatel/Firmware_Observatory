@@ -1,6 +1,7 @@
 """Check or provision a Raspberry Pi 4B running Raspberry Pi OS."""
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -28,14 +29,18 @@ def check_bindings() -> None:
     )
 
 
+def install_commands() -> list[list[str]]:
+    return [["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", *PACKAGES]]
+
+
 def setup(install: bool) -> None:
     if not MODEL.read_bytes().startswith(b"Raspberry Pi 4 Model B"):
         raise RuntimeError("expected a Raspberry Pi 4 Model B")
     if sys.version_info < (3, 11):  # noqa: UP036 - runs before project installation
         raise RuntimeError("use Raspberry Pi OS with system Python 3.11 or newer")
     if install:
-        subprocess.run(["sudo", "apt-get", "update"], check=True)
-        subprocess.run(["sudo", "apt-get", "install", *PACKAGES], check=True)
+        for command in install_commands():
+            subprocess.run(command, check=True)
     check_bindings()
     subprocess.run(["openocd", "--version"], check=True)
     subprocess.run(["gpiodetect"], check=True)
@@ -48,8 +53,25 @@ def setup(install: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--install", action="store_true", help="install missing system packages")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--plan", action="store_true", help="print installation plan without accessing hardware"
+    )
+    mode.add_argument("--install", action="store_true", help="install missing system packages")
     args = parser.parse_args()
+    if args.plan:
+        print(
+            json.dumps(
+                {
+                    "commands": install_commands(),
+                    "devices": [SERIAL.as_posix(), GPIO.as_posix()],
+                    "minimum_python": "3.11",
+                    "hardware_verified": False,
+                },
+                indent=2,
+            )
+        )
+        return 0
     try:
         setup(args.install)
     except (

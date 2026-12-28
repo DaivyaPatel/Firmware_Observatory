@@ -55,7 +55,10 @@ root on the Pi, run the read-only check first.
 /usr/bin/python3 hw_controller/rpi_agent/setup_pi.py --install
 ```
 
-The second command uses sudo and apt to install pyserial, libgpiod tools
+For offline review on any host, run `python hw_controller/rpi_agent/setup_pi.py --plan`.
+It prints the installation commands without checking hardware or installing packages.
+
+The second command above uses sudo and apt to install pyserial, libgpiod tools
 and Python bindings, and OpenOCD. Review apt's proposed changes. Both modes
 check the pyserial and libgpiod v2 APIs, OpenOCD, GPIO discovery and the
 serial and gpiochip0 device nodes. Run the check again with the controller

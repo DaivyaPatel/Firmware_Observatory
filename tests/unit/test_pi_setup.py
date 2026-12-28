@@ -68,3 +68,26 @@ def test_incompatible_bindings_stop_before_device_checks(pi, module, attribute, 
     with pytest.raises(RuntimeError, match=message):
         setup_pi.setup(False)
     pi.assert_not_called()
+
+
+def test_offline_plan_never_probes_or_installs(monkeypatch, capsys):
+    import json
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["setup_pi", "--plan"])
+    runner = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(subprocess, "run", runner)
+    monkeypatch.setattr(setup_pi, "MODEL", Mock(read_bytes=Mock(side_effect=AssertionError)))
+    assert setup_pi.main() == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["commands"] == setup_pi.install_commands()
+    assert plan["hardware_verified"] is False
+    assert plan["devices"] == ["/dev/serial0", "/dev/gpiochip0"]
+    runner.assert_not_called()
+
+
+def test_failed_install_stops_before_probes(pi):
+    pi.side_effect = [None, subprocess.CalledProcessError(1, "apt-get")]
+    with pytest.raises(subprocess.CalledProcessError):
+        setup_pi.setup(True)
+    assert pi.call_count == 2
