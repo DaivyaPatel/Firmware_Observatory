@@ -13,6 +13,7 @@ from observatory.emulation.bundle import digest
 from observatory.emulation.compare import DifferentialResult, differential_result
 from observatory.emulation.invariants import Policy
 from observatory.emulation.normalize import ObservableTrace
+from observatory.storage.artifacts import artifact_path
 from observatory.storage.index import get_findings_for_run, list_runs, open_index
 
 CORPUS = os.environ.get("GATEWAY_RELEASE_DIR")
@@ -48,6 +49,9 @@ def check_pair(left, right):
             if previous is not None:
                 assert saved == previous
             previous = saved
+            for filename in [*saved["traces"], saved["report"]]:
+                path = Path(filename)
+                assert path == artifact_path(store, digest(path))
             traces = [
                 ObservableTrace.model_validate_json(Path(p).read_bytes()) for p in saved["traces"]
             ]
