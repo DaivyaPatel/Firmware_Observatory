@@ -574,3 +574,19 @@ cd ghidra_ext
 gradle build
 gradle test
 ```
+
+### Regression checks
+
+Run `python -m pytest tests/unit/test_recorded_regression.py` for synthetic
+JSON checks without Renode or Ghidra. Set `GATEWAY_SMOKE_BUNDLE` to a
+directory with distinct `left.bin` and `right.bin` images for a local smoke run.
+Set `RENODE_EXE` if Renode is outside PATH.
+
+The manual Sensor Gateway release regression workflow takes a build run ID
+from this repository. Its reviewed `gateway-regression` artifact must contain
+`v1.0.bin`, `v1.3.bin`, `v1.5.bin` and `sha256.json` mapping the three version
+labels (without extensions) to distinct lowercase SHA-256 digests.
+For local runs set `GATEWAY_RELEASE_DIR` to the extracted directory and run
+`python -m pytest tests/integration/test_pair_pipeline.py`.
+Both candidates must match the baseline and pass the fixed timeout recovery
+policy twice. The suite checks trace identity, report consistency and SQLite reuse.
