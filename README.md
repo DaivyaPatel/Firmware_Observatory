@@ -605,6 +605,16 @@ writes. Unresolved pointer reads and writes explain misses only at matching
 reference PCs and directions. Other misses lack this evidence. Undefined
 ratios display NA. Provisional labels can omit sites and bias the scores.
 
+### Performance benchmarking
+
+Run `python -m observatory.benchmarks BUILD_ROOT OUTPUT` to measure per-module
+wall-clock time and peak RSS. The collector runs Loading and Diffing by
+default. Add `--ghidra-dir`, `--renode` and `--fuzz-report` to include Ghidra,
+Renode and Fuzzing. `--tool-limit` limits tool stages to distinct binary
+sizes and `--repeats` sets Python stage repeats. The output directory gets
+`benchmarks.json`, `benchmarks.csv` and `benchmarks.md`. See
+`docs/BENCHMARKS.md` for the measured profile and its limits.
+
 ### Function matching ablation
 
 Run `python -m observatory.ablation corpus/sensor_gateway/build/llvm results.json`

@@ -9,7 +9,7 @@ from typing import Literal
 from observatory.emulation.boot import _monitor_path, boot_script
 from observatory.emulation.observe import FLUSH, Observation, hooks, parse_events
 from observatory.svd.profile import load_target_profile
-from observatory.worker import WorkerRunner
+from observatory.worker import WorkerResult, WorkerRunner
 
 _SAMPLE = """python "print('FO_TIME %s' % self.Machine.LocalTimeSource.ElapsedVirtualTime.Ticks)"
 cpu ExecutedInstructions
@@ -78,6 +78,7 @@ class Controller:
         self._times = [0]
         self.captured_irqs: list[int] = []
         self.events: list[Observation] = []
+        self.worker_result: WorkerResult | None = None
         self._trace_mmio = load_target_profile(profile).trace_mmio
 
     def send_bytes(self, uart: str, data: bytes) -> None:
@@ -128,6 +129,7 @@ class Controller:
     ) -> list[Sample]:
         """Return actual virtual timestamps and CPU state, excluding host log noise."""
         self.events = []
+        self.worker_result = None
         script = "\n".join(
             [
                 self._boot,
@@ -154,6 +156,7 @@ class Controller:
                 ],
                 timeout_s=timeout_s,
             )
+        self.worker_result = result
         if result.timed_out:
             raise TimeoutError("Renode wall-clock deadline exceeded")
         output = result.stdout + "\n" + result.stderr

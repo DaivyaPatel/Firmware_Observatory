@@ -138,16 +138,8 @@ class ExecutionLog(ExecutionContext):
     events: list[Observation]
 
 
-def run_scenario(
-    spec: ScenarioSpec,
-    profile: Path,
-    firmware: Path,
-    *,
-    renode: str = "renode",
-    timeout_s: float = 60,
-    measure_wall_clock: bool = False,
-) -> ExecutionLog:
-    provenance = hash_binary(firmware, load_target_profile(profile))
+def scenario_controller(spec: ScenarioSpec, profile: Path, firmware: Path) -> Controller:
+    """Create a controller with the scenario timeline queued but not executed."""
     controller = Controller(
         profile,
         firmware,
@@ -166,6 +158,20 @@ def run_scenario(
             controller.set_usart2_irq(event.enabled)
         else:
             controller.set_gpio(event.port, event.pin, event.high)
+    return controller
+
+
+def run_scenario(
+    spec: ScenarioSpec,
+    profile: Path,
+    firmware: Path,
+    *,
+    renode: str = "renode",
+    timeout_s: float = 60,
+    measure_wall_clock: bool = False,
+) -> ExecutionLog:
+    provenance = hash_binary(firmware, load_target_profile(profile))
+    controller = scenario_controller(spec, profile, firmware)
     assumptions = EmulatorAssumptions.for_model(spec.setup.usart2_model, profile)
     samples = controller.run(renode, timeout_s=timeout_s, measure_wall_clock=measure_wall_clock)
     return ExecutionLog(
