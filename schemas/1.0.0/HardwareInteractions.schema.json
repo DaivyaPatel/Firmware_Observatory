@@ -1,0 +1,386 @@
+{
+  "$defs": {
+    "BitWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "RMW_SET_BITS",
+            "RMW_CLEAR_BITS"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "load_instruction": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Load Instruction",
+          "type": "integer"
+        },
+        "load_sequence": {
+          "title": "Load Sequence",
+          "type": "integer"
+        },
+        "mask": {
+          "exclusiveMinimum": 0,
+          "title": "Mask",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "mask",
+        "load_instruction",
+        "load_sequence"
+      ],
+      "title": "BitWrite",
+      "type": "object"
+    },
+    "CallContext": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Address",
+          "type": "integer"
+        },
+        "call_sites": {
+          "items": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Call Sites",
+          "type": "array"
+        }
+      },
+      "required": [
+        "call_sites",
+        "address"
+      ],
+      "title": "CallContext",
+      "type": "object"
+    },
+    "ConstantWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "CONST_WRITE",
+          "title": "Kind",
+          "type": "string"
+        },
+        "value": {
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "title": "ConstantWrite",
+      "type": "object"
+    },
+    "DynamicWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "DYNAMIC_WRITE",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "DynamicWrite",
+      "type": "object"
+    },
+    "HardwareAccessRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "access_type": {
+          "enum": [
+            "READ",
+            "WRITE",
+            "RMW"
+          ],
+          "title": "Access Type",
+          "type": "string"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Address"
+        },
+        "bitfields_modified": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Bitfields Modified",
+          "type": "array"
+        },
+        "bitfields_tested": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Bitfields Tested",
+          "type": "array"
+        },
+        "branch_addresses": {
+          "items": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Branch Addresses",
+          "type": "array"
+        },
+        "call_contexts": {
+          "items": {
+            "$ref": "#/$defs/CallContext"
+          },
+          "title": "Call Contexts",
+          "type": "array"
+        },
+        "confidence": {
+          "enum": [
+            "EXACT",
+            "BOUNDED_VSA",
+            "HELPER_SUMMARY",
+            "UNRESOLVED"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "controls_branch": {
+          "title": "Controls Branch",
+          "type": "boolean"
+        },
+        "expression": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expression"
+        },
+        "flows_to_ram_buffer": {
+          "title": "Flows To Ram Buffer",
+          "type": "boolean"
+        },
+        "function_address": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Function Address",
+          "type": "integer"
+        },
+        "function_name": {
+          "title": "Function Name",
+          "type": "string"
+        },
+        "instruction": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Instruction",
+          "type": "integer"
+        },
+        "isr_reachable": {
+          "title": "Isr Reachable",
+          "type": "boolean"
+        },
+        "modified_mask": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Modified Mask"
+        },
+        "peripheral": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Peripheral"
+        },
+        "reaching_vectors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reaching Vectors",
+          "type": "array"
+        },
+        "register": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Register"
+        },
+        "register_address": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Register Address"
+        },
+        "sequence": {
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "source": {
+          "enum": [
+            "raw",
+            "high"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "store_source": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "CONST_WRITE": "#/$defs/ConstantWrite",
+                  "DYNAMIC_WRITE": "#/$defs/DynamicWrite",
+                  "RMW_CLEAR_BITS": "#/$defs/BitWrite",
+                  "RMW_SET_BITS": "#/$defs/BitWrite"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ConstantWrite"
+                },
+                {
+                  "$ref": "#/$defs/BitWrite"
+                },
+                {
+                  "$ref": "#/$defs/DynamicWrite"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Store Source"
+        },
+        "tested_mask": {
+          "minimum": 0,
+          "title": "Tested Mask",
+          "type": "integer"
+        },
+        "width_bytes": {
+          "exclusiveMinimum": 0,
+          "title": "Width Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "function_address",
+        "function_name",
+        "instruction",
+        "sequence",
+        "source",
+        "access_type",
+        "width_bytes",
+        "address",
+        "confidence",
+        "expression",
+        "call_contexts",
+        "peripheral",
+        "register",
+        "register_address",
+        "tested_mask",
+        "modified_mask",
+        "bitfields_tested",
+        "bitfields_modified",
+        "store_source",
+        "branch_addresses",
+        "controls_branch",
+        "flows_to_ram_buffer",
+        "isr_reachable",
+        "reaching_vectors"
+      ],
+      "title": "HardwareAccessRecord",
+      "type": "object"
+    }
+  },
+  "$id": "urn:firmware-observatory:HardwareInteractions:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "binary_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Binary Sha256",
+      "type": "string"
+    },
+    "profile_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Profile Sha256",
+      "type": "string"
+    },
+    "records": {
+      "items": {
+        "$ref": "#/$defs/HardwareAccessRecord"
+      },
+      "title": "Records",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "svd_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Svd Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "binary_sha256",
+    "profile_sha256",
+    "records",
+    "schema_version",
+    "svd_sha256"
+  ],
+  "title": "HardwareInteractions",
+  "type": "object"
+}

@@ -1,0 +1,831 @@
+{
+  "$defs": {
+    "Delay": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "delay_ms",
+          "title": "Action",
+          "type": "string"
+        },
+        "duration": {
+          "exclusiveMinimum": 0,
+          "title": "Duration",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "duration"
+      ],
+      "title": "Delay",
+      "type": "object"
+    },
+    "Difference": {
+      "properties": {
+        "channel": {
+          "title": "Channel",
+          "type": "string"
+        },
+        "index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Index"
+        },
+        "left": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TraceEvent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "right": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TraceEvent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "time_ns": {
+          "title": "Time Ns",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "channel",
+        "time_ns"
+      ],
+      "title": "Difference",
+      "type": "object"
+    },
+    "DifferentialResult": {
+      "properties": {
+        "differences": {
+          "items": {
+            "$ref": "#/$defs/Difference"
+          },
+          "title": "Differences",
+          "type": "array"
+        },
+        "first_divergence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Difference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invariants": {
+          "$ref": "#/$defs/InvariantReport"
+        },
+        "preceding_stimuli": {
+          "items": {
+            "$ref": "#/$defs/Stimulus"
+          },
+          "title": "Preceding Stimuli",
+          "type": "array"
+        },
+        "scenario": {
+          "$ref": "#/$defs/ScenarioSpec"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "invariants",
+        "differences",
+        "scenario",
+        "first_divergence",
+        "preceding_stimuli"
+      ],
+      "title": "DifferentialResult",
+      "type": "object"
+    },
+    "EmulatorAssumptions": {
+      "additionalProperties": false,
+      "description": "Interpretation limits for the selected receiver and the stock peripherals.",
+      "properties": {
+        "limitations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
+        },
+        "receiver": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Receiver",
+          "type": "array"
+        },
+        "source_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Sha256"
+        },
+        "usart2_model": {
+          "enum": [
+            "stock",
+            "gateway"
+          ],
+          "title": "Usart2 Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "usart2_model",
+        "source_sha256",
+        "receiver",
+        "limitations"
+      ],
+      "title": "EmulatorAssumptions",
+      "type": "object"
+    },
+    "FailureSignature": {
+      "properties": {
+        "divergence_kind": {
+          "title": "Divergence Kind",
+          "type": "string"
+        },
+        "fault_pc": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fault Pc"
+        },
+        "invariant_violated": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Invariant Violated"
+        }
+      },
+      "required": [
+        "invariant_violated",
+        "fault_pc",
+        "divergence_kind"
+      ],
+      "title": "FailureSignature",
+      "type": "object"
+    },
+    "FirmwareChecks": {
+      "properties": {
+        "binary_sha256": {
+          "title": "Binary Sha256",
+          "type": "string"
+        },
+        "outcomes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Outcome"
+          },
+          "title": "Outcomes",
+          "type": "object"
+        },
+        "profile_sha256": {
+          "title": "Profile Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "binary_sha256",
+        "profile_sha256",
+        "outcomes"
+      ],
+      "title": "FirmwareChecks",
+      "type": "object"
+    },
+    "Gpio": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "set_gpio",
+          "title": "Action",
+          "type": "string"
+        },
+        "high": {
+          "title": "High",
+          "type": "boolean"
+        },
+        "pin": {
+          "maximum": 15,
+          "minimum": 0,
+          "title": "Pin",
+          "type": "integer"
+        },
+        "port": {
+          "pattern": "^gpioPort[A-K]$",
+          "title": "Port",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "port",
+        "pin",
+        "high"
+      ],
+      "title": "Gpio",
+      "type": "object"
+    },
+    "InvariantReport": {
+      "properties": {
+        "left": {
+          "$ref": "#/$defs/FirmwareChecks"
+        },
+        "policy": {
+          "$ref": "#/$defs/Policy"
+        },
+        "right": {
+          "$ref": "#/$defs/FirmwareChecks"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy",
+        "left",
+        "right"
+      ],
+      "title": "InvariantReport",
+      "type": "object"
+    },
+    "Outcome": {
+      "properties": {
+        "evidence_ns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidence Ns"
+        },
+        "fault_pc": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fault Pc"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "inconclusive"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "Outcome",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_resets": {
+          "items": {
+            "enum": [
+              "system",
+              "iwdg"
+            ],
+            "type": "string"
+          },
+          "title": "Allowed Resets",
+          "type": "array"
+        },
+        "irq": {
+          "maximum": 81,
+          "minimum": 0,
+          "title": "Irq",
+          "type": "integer"
+        },
+        "malformed": {
+          "items": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Malformed",
+          "type": "array"
+        },
+        "max_entries": {
+          "exclusiveMinimum": 0,
+          "title": "Max Entries",
+          "type": "integer"
+        },
+        "response_kind": {
+          "enum": [
+            "gpio",
+            "uart_tx"
+          ],
+          "title": "Response Kind",
+          "type": "string"
+        },
+        "response_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Response Ms",
+          "type": "integer"
+        },
+        "response_source": {
+          "title": "Response Source",
+          "type": "string"
+        },
+        "response_value": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Response Value",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "uart": {
+          "title": "Uart",
+          "type": "string"
+        },
+        "valid": {
+          "items": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Valid",
+          "type": "array"
+        },
+        "window_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Window Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "uart",
+        "response_kind",
+        "response_source",
+        "response_value",
+        "response_ms",
+        "malformed",
+        "valid",
+        "irq",
+        "window_ms",
+        "max_entries"
+      ],
+      "title": "Policy",
+      "type": "object"
+    },
+    "ScenarioSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "max_instructions": {
+          "exclusiveMinimum": 0,
+          "title": "Max Instructions",
+          "type": "integer"
+        },
+        "max_virtual_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Max Virtual Ms",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "setup": {
+          "$ref": "#/$defs/Setup"
+        },
+        "timeline": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "delay_ms": "#/$defs/Delay",
+                "send_bytes": "#/$defs/Uart",
+                "set_gpio": "#/$defs/Gpio",
+                "set_usart2_irq": "#/$defs/Usart2Irq"
+              },
+              "propertyName": "action"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Delay"
+              },
+              {
+                "$ref": "#/$defs/Uart"
+              },
+              {
+                "$ref": "#/$defs/Gpio"
+              },
+              {
+                "$ref": "#/$defs/Usart2Irq"
+              }
+            ]
+          },
+          "maxItems": 10000,
+          "minItems": 1,
+          "title": "Timeline",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "setup",
+        "max_virtual_ms",
+        "max_instructions",
+        "timeline"
+      ],
+      "title": "ScenarioSpec",
+      "type": "object"
+    },
+    "Setup": {
+      "additionalProperties": false,
+      "properties": {
+        "quantum_us": {
+          "default": 100,
+          "maximum": 1000000,
+          "minimum": 1,
+          "title": "Quantum Us",
+          "type": "integer"
+        },
+        "seed": {
+          "default": 1,
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "usart2_model": {
+          "default": "stock",
+          "enum": [
+            "stock",
+            "gateway"
+          ],
+          "title": "Usart2 Model",
+          "type": "string"
+        }
+      },
+      "title": "Setup",
+      "type": "object"
+    },
+    "Stimulus": {
+      "properties": {
+        "event": {
+          "discriminator": {
+            "mapping": {
+              "delay_ms": "#/$defs/Delay",
+              "send_bytes": "#/$defs/Uart",
+              "set_gpio": "#/$defs/Gpio",
+              "set_usart2_irq": "#/$defs/Usart2Irq"
+            },
+            "propertyName": "action"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Delay"
+            },
+            {
+              "$ref": "#/$defs/Uart"
+            },
+            {
+              "$ref": "#/$defs/Gpio"
+            },
+            {
+              "$ref": "#/$defs/Usart2Irq"
+            }
+          ],
+          "title": "Event"
+        },
+        "index": {
+          "title": "Index",
+          "type": "integer"
+        },
+        "time_ns": {
+          "title": "Time Ns",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "time_ns",
+        "event"
+      ],
+      "title": "Stimulus",
+      "type": "object"
+    },
+    "TraceEvent": {
+      "properties": {
+        "address": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Address"
+        },
+        "count": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "end_instruction_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Instruction Count"
+        },
+        "end_time_ns": {
+          "minimum": 0,
+          "title": "End Time Ns",
+          "type": "integer"
+        },
+        "end_virtual_time_us": {
+          "readOnly": true,
+          "title": "End Virtual Time Us",
+          "type": "number"
+        },
+        "end_wall_clock_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Wall Clock Ms"
+        },
+        "instruction_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instruction Count"
+        },
+        "kind": {
+          "enum": [
+            "uart_tx",
+            "gpio",
+            "fault",
+            "isr",
+            "reset",
+            "mmio_read",
+            "mmio_write"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "pc": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pc"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "time_ns": {
+          "minimum": 0,
+          "title": "Time Ns",
+          "type": "integer"
+        },
+        "value": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        },
+        "virtual_time_us": {
+          "readOnly": true,
+          "title": "Virtual Time Us",
+          "type": "number"
+        },
+        "wall_clock_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wall Clock Ms"
+        }
+      },
+      "required": [
+        "time_ns",
+        "kind",
+        "source",
+        "value",
+        "end_time_ns",
+        "end_instruction_count",
+        "end_wall_clock_ms",
+        "virtual_time_us",
+        "end_virtual_time_us"
+      ],
+      "title": "TraceEvent",
+      "type": "object"
+    },
+    "Uart": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "send_bytes",
+          "title": "Action",
+          "type": "string"
+        },
+        "data": {
+          "items": {
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 65536,
+          "minItems": 1,
+          "title": "Data",
+          "type": "array"
+        },
+        "uart": {
+          "pattern": "^(?:uart|usart)[0-9]+$",
+          "title": "Uart",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "uart",
+        "data"
+      ],
+      "title": "Uart",
+      "type": "object"
+    },
+    "Usart2Irq": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "set_usart2_irq",
+          "title": "Action",
+          "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "enabled"
+      ],
+      "title": "Usart2Irq",
+      "type": "object"
+    }
+  },
+  "$id": "urn:firmware-observatory:FailureBundle:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assumptions": {
+      "$ref": "#/$defs/EmulatorAssumptions"
+    },
+    "failures": {
+      "items": {
+        "$ref": "#/$defs/FailureSignature"
+      },
+      "title": "Failures",
+      "type": "array"
+    },
+    "files": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Files",
+      "type": "object"
+    },
+    "left_format": {
+      "enum": [
+        "bin",
+        "elf"
+      ],
+      "title": "Left Format",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/DifferentialResult"
+    },
+    "right_format": {
+      "enum": [
+        "bin",
+        "elf"
+      ],
+      "title": "Right Format",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "assumptions",
+    "failures",
+    "files",
+    "left_format",
+    "result",
+    "right_format",
+    "schema_version"
+  ],
+  "title": "FailureBundle",
+  "type": "object"
+}

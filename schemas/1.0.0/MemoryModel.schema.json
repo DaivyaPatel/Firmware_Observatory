@@ -1,0 +1,445 @@
+{
+  "$defs": {
+    "BinaryProvenance": {
+      "description": "Digests and size of the exact input bytes and validated target profile.",
+      "properties": {
+        "binary_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Binary Sha256",
+          "type": "string"
+        },
+        "binary_size": {
+          "exclusiveMinimum": 0,
+          "title": "Binary Size",
+          "type": "integer"
+        },
+        "profile_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Profile Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "binary_sha256",
+        "profile_sha256",
+        "binary_size"
+      ],
+      "title": "BinaryProvenance",
+      "type": "object"
+    },
+    "InferredConfig": {
+      "additionalProperties": false,
+      "description": "Analysis guesses that may change as heuristics improve.",
+      "properties": {
+        "base_guess": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Guess"
+        },
+        "vector_hypotheses": {
+          "items": {
+            "$ref": "#/$defs/VectorTableHypothesis"
+          },
+          "title": "Vector Hypotheses",
+          "type": "array"
+        }
+      },
+      "title": "InferredConfig",
+      "type": "object"
+    },
+    "KnownFacts": {
+      "additionalProperties": false,
+      "description": "Values taken from the input image or a validated target profile.",
+      "properties": {
+        "binary_format": {
+          "enum": [
+            "elf32-arm",
+            "raw-bin"
+          ],
+          "title": "Binary Format",
+          "type": "string"
+        },
+        "entry_point": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entry Point"
+        },
+        "provenance": {
+          "$ref": "#/$defs/BinaryProvenance"
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/SectionFact"
+          },
+          "title": "Sections",
+          "type": "array"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/SegmentFact"
+          },
+          "title": "Segments",
+          "type": "array"
+        },
+        "symbols": {
+          "items": {
+            "$ref": "#/$defs/SymbolFact"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/TargetProfile"
+        }
+      },
+      "required": [
+        "binary_format",
+        "provenance",
+        "target_profile",
+        "segments"
+      ],
+      "title": "KnownFacts",
+      "type": "object"
+    },
+    "MemoryRegion": {
+      "description": "Contiguous memory region in the target microcontroller address space.",
+      "properties": {
+        "base": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Base",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "flash",
+            "ram",
+            "mmio",
+            "system"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "permissions": {
+          "maxLength": 3,
+          "minLength": 1,
+          "title": "Permissions",
+          "type": "string"
+        },
+        "size": {
+          "exclusiveMinimum": 0,
+          "maximum": 4294967296,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "base",
+        "size",
+        "permissions",
+        "kind"
+      ],
+      "title": "MemoryRegion",
+      "type": "object"
+    },
+    "SectionFact": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Address",
+          "type": "integer"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "section_type": {
+          "title": "Section Type",
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "address",
+        "size",
+        "section_type"
+      ],
+      "title": "SectionFact",
+      "type": "object"
+    },
+    "SegmentFact": {
+      "additionalProperties": false,
+      "description": "Loadable range metadata; bytes remain in the parsed image.",
+      "properties": {
+        "data_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Data Sha256",
+          "type": "string"
+        },
+        "file_size": {
+          "minimum": 0,
+          "title": "File Size",
+          "type": "integer"
+        },
+        "flags": {
+          "minimum": 0,
+          "title": "Flags",
+          "type": "integer"
+        },
+        "memory_size": {
+          "minimum": 0,
+          "title": "Memory Size",
+          "type": "integer"
+        },
+        "physical_address": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Physical Address",
+          "type": "integer"
+        },
+        "virtual_address": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Virtual Address",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "virtual_address",
+        "physical_address",
+        "file_size",
+        "memory_size",
+        "flags",
+        "data_sha256"
+      ],
+      "title": "SegmentFact",
+      "type": "object"
+    },
+    "SymbolFact": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "symbol_type": {
+          "title": "Symbol Type",
+          "type": "string"
+        },
+        "value": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "size",
+        "symbol_type"
+      ],
+      "title": "SymbolFact",
+      "type": "object"
+    },
+    "TargetProfile": {
+      "description": "Declarative hardware profile for an ARM Cortex-M microcontroller target.",
+      "properties": {
+        "architecture": {
+          "default": "arm-cortex-m",
+          "title": "Architecture",
+          "type": "string"
+        },
+        "core": {
+          "minLength": 1,
+          "title": "Core",
+          "type": "string"
+        },
+        "endianness": {
+          "default": "little",
+          "enum": [
+            "little",
+            "big"
+          ],
+          "title": "Endianness",
+          "type": "string"
+        },
+        "family": {
+          "minLength": 1,
+          "title": "Family",
+          "type": "string"
+        },
+        "memory_regions": {
+          "items": {
+            "$ref": "#/$defs/MemoryRegion"
+          },
+          "minItems": 1,
+          "title": "Memory Regions",
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "profile_sha256": {
+          "description": "Deterministic SHA-256 digest of the target profile configuration.",
+          "readOnly": true,
+          "title": "Profile Sha256",
+          "type": "string"
+        },
+        "renode_repl_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Renode Repl Path"
+        },
+        "schema_version": {
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "svd_path": {
+          "minLength": 1,
+          "title": "Svd Path",
+          "type": "string"
+        },
+        "thumb_only": {
+          "default": true,
+          "title": "Thumb Only",
+          "type": "boolean"
+        },
+        "trace_mmio": {
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_]*$": {
+              "type": "integer"
+            }
+          },
+          "title": "Trace Mmio",
+          "type": "object"
+        },
+        "vector_alignment": {
+          "default": 256,
+          "exclusiveMinimum": 0,
+          "title": "Vector Alignment",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "family",
+        "core",
+        "svd_path",
+        "memory_regions",
+        "profile_sha256"
+      ],
+      "title": "TargetProfile",
+      "type": "object"
+    },
+    "VectorTableHypothesis": {
+      "additionalProperties": false,
+      "description": "A scanner candidate, not a confirmed image or profile fact.",
+      "properties": {
+        "address": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Address",
+          "type": "integer"
+        },
+        "explanation": {
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        },
+        "score_breakdown": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Score Breakdown",
+          "type": "object"
+        }
+      },
+      "required": [
+        "address",
+        "score",
+        "explanation"
+      ],
+      "title": "VectorTableHypothesis",
+      "type": "object"
+    }
+  },
+  "$id": "urn:firmware-observatory:MemoryModel:1.0.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "JSON-ready split between source facts and inferred configuration.",
+  "properties": {
+    "inferred_config": {
+      "$ref": "#/$defs/InferredConfig"
+    },
+    "known_facts": {
+      "$ref": "#/$defs/KnownFacts"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "known_facts",
+    "schema_version"
+  ],
+  "title": "MemoryModel",
+  "type": "object"
+}

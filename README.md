@@ -99,6 +99,23 @@ queue provenance and recomputes hardware comparisons before rendering.
 Open the result offline. It contains trace details and local replay paths,
 so review it before sharing. Replay still requires the bundle and Renode.
 
+## Artifact contracts
+
+[JSON Schemas](schemas/1.0.0) describe the serialized memory model,
+hardware interactions, driver behaviors, static diff and failure manifest.
+Contract release `1.0.0` uses the existing `schema_version` value `"1.0"`.
+The application version is independent. Use the Python readers for
+cross-field validation and file digest checks.
+
+Keep released directories immutable. Patch releases clarify documentation
+without changing accepted data. Minor releases add optional fields and
+retain a reader for previous data. Breaking changes require a major release.
+Strict readers can reject unknown fields, so select a reader by wire version.
+After updating the models and contract version, run
+`python -m observatory.schemas` from the repository root. It refuses to
+overwrite existing snapshots. The baseline uses Pydantic 2.14.4 and JSON
+Schema Draft 2020-12. Review any generator drift before publishing.
+
 ## Local storage
 
 Use `observatory.storage.index.open_index(path)` as a context manager.
