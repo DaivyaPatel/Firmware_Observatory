@@ -112,6 +112,26 @@ Pass the same root to `get_findings_for_run` to verify and load findings.
 Back up the database and artifact directory together. A rolled-back write
 can leave an unreferenced file.
 
+## Limitations and trust boundaries
+
+- The reference target is bare-metal STM32F407VG. FreeRTOS support covers
+  selected task and interrupt patterns. ESP32, MIPS and Linux systems are
+  outside the supported targets. Supply unpacked images and a reviewed
+  memory map. Encrypted or obfuscated image unpacking, automatic protocol
+  reconstruction and general vulnerability discovery are outside scope.
+- Wrong load addresses, incomplete SVDs, inlining and indirect calls can
+  hide or misidentify register accesses. Review candidate matches against
+  the disassembly. An empty diff cannot establish equivalence.
+- A pass covers the supplied stimuli, policy and observation window.
+  Treat missing observations as inconclusive. Renode virtual time, UART
+  buffering and interrupt timing can differ from silicon. Confirm physical
+  behavior with independent board captures.
+- Digest checks detect mismatched files. They cannot authenticate the
+  author. Review profiles, REPL includes, scripts and peripheral sources
+  before replay. Isolate unfamiliar inputs and tools from credentials,
+  debug probes and production devices. Use a dedicated test board for
+  flashing, which can overwrite its existing firmware.
+
 ## Extending the target
 
 See [profiles and Renode hooks](profiles/README.md) for a worked GPIOD example.
