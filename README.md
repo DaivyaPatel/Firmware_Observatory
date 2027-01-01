@@ -670,6 +670,9 @@ sizes and `--repeats` sets Python stage repeats. The output directory gets
 
 ### Function matching ablation
 
+See the [matching case study](corpus/sensor_gateway/ablation.md) for the
+ten-build comparison and normalized USART2 observations.
+
 Run `python -m observatory.ablation corpus/sensor_gateway/build/llvm results.json`
 with a new output path. Every pair of exported builds runs twice. Only the
 matcher receives optional hardware context. Both modes use the same direct
