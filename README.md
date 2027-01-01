@@ -112,6 +112,10 @@ Pass the same root to `get_findings_for_run` to verify and load findings.
 Back up the database and artifact directory together. A rolled-back write
 can leave an unreferenced file.
 
+## Extending the target
+
+See [profiles and Renode hooks](profiles/README.md) for a worked GPIOD example.
+
 ## Primary Target
 
 The sensor gateway targets the STM32F407VG on the STM32F4 Discovery board.
