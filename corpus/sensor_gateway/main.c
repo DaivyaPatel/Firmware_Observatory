@@ -62,10 +62,16 @@ static void led_init(void)
         | (1u << (LED_PIN * 2u));
 }
 
+#ifdef GATEWAY_FREERTOS
+extern void gateway_start_tasks(void);
+#endif
+
 int main(void)
 {
+#ifndef GATEWAY_FREERTOS
     protocol_parser parser;
     protocol_reset(&parser);
+#endif
     led_init();
     frame_clock_init();
     gateway_config_init();
@@ -74,6 +80,11 @@ int main(void)
         for (;;) {}
     }
     uart_rx_init();
+#ifdef GATEWAY_FREERTOS
+    gateway_start_tasks();
+    Default_Handler();
+    return 1;
+#else
     bool led_on = false;
     for (;;) {
         watchdog_service();
@@ -94,4 +105,5 @@ int main(void)
             GPIOD_BSRR = led_on ? LED_MASK : LED_MASK << 16;
         }
     }
+#endif
 }

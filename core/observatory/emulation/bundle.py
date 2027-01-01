@@ -141,9 +141,13 @@ def package(
 
 # Never authorize executable model code solely from a bundle's own manifest.
 TRUSTED_MODELS = {
-    PLATFORM: "4db747e120a8404990ca7d1ef7aa1a887f7bf2892f36377a348bb88675760488",
-    UPSTREAM: "a78bb20f3e594fffa9aec25d2ee85a7b165e8a381c603303ee237e7ce67d1194",
-    MODEL: "43ae1812af762bde61fa7240a4944c782069d90ff9d81a4d8176f6ca95726dcd",
+    PLATFORM: {
+        # Original platform with the upstream 72 MHz SysTick clock.
+        "4db747e120a8404990ca7d1ef7aa1a887f7bf2892f36377a348bb88675760488",
+        "a3752bbd0c439866c9835579bd7e740cdbe1175ea81412cd95f927a8e2eb9785",
+    },
+    UPSTREAM: {"a78bb20f3e594fffa9aec25d2ee85a7b165e8a381c603303ee237e7ce67d1194"},
+    MODEL: {"43ae1812af762bde61fa7240a4944c782069d90ff9d81a4d8176f6ca95726dcd"},
 }
 
 
@@ -157,7 +161,7 @@ def verify(root: Path) -> tuple[FailureBundle, ObservableTrace, ObservableTrace]
             raise ValueError(f"bundle integrity check failed for {name}")
         if name in TRUSTED_MODELS:
             normalized = path.read_bytes().replace(b"\r\n", b"\n")
-            if sha256(normalized).hexdigest() != TRUSTED_MODELS[name]:
+            if sha256(normalized).hexdigest() not in TRUSTED_MODELS[name]:
                 raise ValueError(f"unsupported Renode model {name}")
     a = ObservableTrace.model_validate_json((root / "left.json").read_bytes())
     b = ObservableTrace.model_validate_json((root / "right.json").read_bytes())

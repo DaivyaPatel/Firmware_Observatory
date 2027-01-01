@@ -24,6 +24,10 @@ UserLED: Miscellaneous.LED @ gpioPortD
 gpioPortD:
     12 -> UserLED@0
 
+// SysTick uses the reset HSI clock in the gateway builds.
+nvic:
+    systickFrequency: 16000000
+
 // Match firmware's HSI/APB1 divide-by-one timer input.
 timer2:
     frequency: 16000000

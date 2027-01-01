@@ -54,12 +54,15 @@ def run_pair(
         ):
             raise ValueError("trace provenance mismatch")
     result = differential_result(first, second, rules)
+    if not target.renode_repl_path:
+        raise ValueError("missing Renode platform")
     settings = _digest(
         [
             spec.model_dump(),
             rules.model_dump(),
             first.emulator_assumptions.model_dump(),
             first.cpu_mips,
+            digest(profile.parent / target.renode_repl_path),
         ]
     )
     artifacts = store / "artifacts"

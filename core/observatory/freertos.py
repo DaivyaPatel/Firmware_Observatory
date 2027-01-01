@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from collections import Counter
 from pathlib import Path
 
 from capstone import CS_ARCH_ARM, CS_GRP_CALL, CS_GRP_JUMP, CS_MODE_THUMB, Cs  # type: ignore[import-untyped]
@@ -43,7 +44,14 @@ def analyze(image: ElfImage, vector_base: int = 0x08000000) -> dict[str, object]
         if not data:
             continue
         regs: dict[int, int] = {}
-        for ins in decoder.disasm(data, entry):
+        instructions = list(decoder.disasm(data, entry))
+        writes = Counter(reg for ins in instructions for reg in ins.regs_access()[1])
+        # Only carry a complete, immutable callee-saved constant across branches.
+        # The pair must dominate the loop and be the register's only two writes.
+        saved: dict[int, int] = {}
+        low_halves: set[int] = set()
+        straight_line = True
+        for ins in instructions:
             operands = ins.operands
             op = ins.mnemonic.removesuffix(".w")
             if op in ("bl", "b") and operands[0].type == ARM_OP_IMM:
@@ -61,8 +69,18 @@ def analyze(image: ElfImage, vector_base: int = 0x08000000) -> dict[str, object]
                 reg = operands[0].reg
                 if op in ("mov", "movs", "movw"):
                     value = operands[1].imm & 0xFFFFFFFF
+                    if op == "movw":
+                        low_halves.add(reg)
                 elif op == "movt" and reg in regs:
                     value = (regs[reg] & 65535) | (operands[1].imm << 16)
+                    if (
+                        straight_line
+                        and reg in low_halves
+                        and writes[reg] == 2
+                        and ins.reg_name(reg)
+                        in {"r4", "r5", "r6", "r7", "r8", "sb", "r9", "sl", "r10", "fp", "r11"}
+                    ):
+                        saved[reg] = value
             if (
                 op in ("ldr", "str", "ldrb", "strb", "ldrh", "strh")
                 and operands[1].type == ARM_OP_MEM
@@ -81,9 +99,12 @@ def analyze(image: ElfImage, vector_base: int = 0x08000000) -> dict[str, object]
             if (
                 ins.group(CS_GRP_JUMP)
                 or ins.group(CS_GRP_CALL)
-                or op in ("pop", "it", "cbz", "cbnz")
+                or op in ("pop", "cbz", "cbnz")
+                or op.startswith("it")
             ):
-                regs.clear()
+                if not ins.group(CS_GRP_CALL):
+                    straight_line = False
+                regs = saved.copy()
 
     roots = []
     for root in sorted(tasks):

@@ -638,3 +638,26 @@ task roots, direct callees and candidate peripheral accesses. The analyzer
 tracks constant first arguments at direct xTaskCreate calls. Indirect calls,
 inlined creation, runtime pointer arithmetic and stripped names limit coverage.
 Review unresolved calls and confirm candidate accesses against the disassembly.
+
+### FreeRTOS Sensor Gateway
+
+Use Clang, LLD, llvm-objcopy and an extracted FreeRTOS-Kernel V11.1.0
+source tree. From the repository root in PowerShell, run
+
+```powershell
+$env:FREERTOS_KERNEL = (Resolve-Path artifacts/FreeRTOS-Kernel-11.1.0).Path
+$env:RENODE_EXE = (Get-Command renode).Source
+python -m pytest tests/integration/test_freertos_gateway.py
+```
+
+The test builds both images under `corpus/sensor_gateway/build/freertos`.
+For a build alone, run `python corpus/sensor_gateway/freertos/build.py $env:FREERTOS_KERNEL`.
+The Cortex-M4F port runs at 16 MHz with a 1 kHz tick. The RX task moves
+timestamped USART2 bytes from the interrupt ring into a 32-entry queue.
+The parser task handles gaps, frame expiry, watchdog service and PD12.
+
+With Renode 1.17.1, the valid retry at 110 ms produced a PD12 rising edge
+after 1.21 ms in the baseline and 5.20 ms with a four-tick LED delay.
+The two-millisecond policy flags both response and recovery because they
+share that edge. The later edge confirms that the delayed build processed
+the frame. These are virtual timings using the stock USART model.
