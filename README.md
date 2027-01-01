@@ -629,3 +629,12 @@ them with reviewed version-to-function-list mappings. MRR and top-k use
 the first correctly matched changed function per baseline comparison.
 Missing or inlined targets score zero. Missing labels or builds yield null.
 The v1.5 false-positive rate counts baseline pairs with any hardware change.
+
+### FreeRTOS task analysis
+
+Run `python -m observatory.freertos gateway.elf` on a symbol-bearing Thumb
+ELF linked at 0x08000000. The JSON lists SVC, PendSV and SysTick handlers,
+task roots, direct callees and candidate peripheral accesses. The analyzer
+tracks constant first arguments at direct xTaskCreate calls. Indirect calls,
+inlined creation, runtime pointer arithmetic and stripped names limit coverage.
+Review unresolved calls and confirm candidate accesses against the disassembly.

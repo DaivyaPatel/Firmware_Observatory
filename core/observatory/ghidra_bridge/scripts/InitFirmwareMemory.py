@@ -119,6 +119,10 @@ def seed_vectors(table, irq_limit):
             label = "Reset_Handler"
         elif index == 3:
             label = "HardFault_Handler"
+        elif index == 11:
+            label = "SVC_Handler"
+        elif index == 14:
+            label = "PendSV_Handler"
         elif index == 15:
             label = "SysTick_Handler"
         elif index >= 16:
