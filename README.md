@@ -6,16 +6,57 @@ Firmware Observatory analyzes compiled ARM Cortex-M firmware images alongside mi
 
 ---
 
-## Core Workflow
+## Architecture
 
-1. **Binary Loading & Vector Recovery**: Parse ELF or raw binary images into a structured memory model with ranked Cortex-M vector table hypotheses.
-2. **Hardware Interaction Recovery**: Analyze Ghidra P-Code to recover MMIO register accesses, bitmasks, interrupt reachability, and data-flow relationships mapped to CMSIS-SVD definitions.
-3. **Driver Behavior Reconstruction**: Identify polling loops, timeout bounds, peripheral initialization, watchdog servicing, and interrupt-driven input paths.
-4. **Hardware-Aware Version Comparison**: Match functions across builds and prioritize differences affecting registers, bitmasks, timeouts, buffer bounds, and ISRs.
-5. **Differential Execution & Guided Fault Injection**: Replay deterministic scenarios and change-guided fuzzing campaigns in Renode with normalized observable traces.
-6. **Physical Hardware Validation**: Reproduce eligible emulator findings on physical STM32 silicon using a Raspberry Pi 4B experiment controller and SWD debug probe.
+```mermaid
+flowchart LR
+    Images[ARM ELF or BIN] --> Loader[Memory model and vectors]
+    Profile[Target profile] --> Loader
+    Loader --> Static[Ghidra P-Code and SVD analysis]
+    Static --> Diff[Driver behaviors and static diff]
+    Images --> Replay[Renode scenario replay]
+    Profile --> Replay
+    Replay --> Traces[Normalized traces]
+    Traces --> Checks[Policy checks and trace diff]
+    Checks --> Bundle[Failure bundle]
+    Bundle --> Report[Offline report]
+    Bundle --> Pi[Optional Pi and STM32 verification]
+```
 
----
+## Installation (Development)
+
+From the repository root, use **Python 3.11+**. Run the activation command for your shell.
+
+```bash
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+
+python -m pip install -e ".[dev]"
+observatory --version
+observatory doctor
+```
+
+Missing external tools in `doctor` are expected on a Python-only setup.
+Use `doctor --strict` to require the full toolchain.
+
+## Offline quickstart
+
+These synthetic recordings exercise timeout recovery without firmware builds,
+Ghidra, Renode or hardware. In Bash or PowerShell 7.4+, run
+
+```bash
+observatory analyze tests/fixtures/regression/recovered.json --json > recovered.trace.json
+observatory analyze tests/fixtures/regression/silent.json --json > silent.trace.json
+observatory test emulation/invariants/truncated_frame_timeout.yaml recovered.trace.json recovered.trace.json --summary
+observatory test emulation/invariants/truncated_frame_timeout.yaml recovered.trace.json silent.trace.json --summary
+```
+
+The control exits 0. The last command intentionally exits 1. The right
+recording lacks the PD12 response within 2 virtual milliseconds after the
+valid frame, so both recovery and response timing fail. Older Windows
+PowerShell versions can use `cmd /c "observatory analyze ... > ..."` for
+each redirection to preserve UTF-8.
 
 ### Command output
 
@@ -327,19 +368,7 @@ oversized-length rejection and overrun recovery. Each ends with the
 baseline frame. The gateway-only `set_usart2_irq` action disables or
 enables NVIC IRQ 38 so two bytes can arrive before service.
 
-## Installation (Development)
-
-Requires **Python 3.11+**.
-
-```bash
-python -m venv .venv
-# Linux/macOS: source .venv/bin/activate
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
-
-pip install -e ".[dev]"
-observatory --version
-observatory doctor
-```
+## Loader API
 
 `observatory.loader.hash_binary(path, profile)` records the input SHA-256,
 validated target profile SHA-256, and byte count. It rejects empty images and
